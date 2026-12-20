@@ -1,0 +1,16 @@
+{
+  "kind": "recipe",
+  "version": 1,
+  "definitions": [
+    {
+      "id": "planks",
+      "inputs": [{"item": "wood", "count": 1}],
+      "outputs": [{"item": "planks", "count": 2}]
+    },
+    {
+      "id": "stone_bricks",
+      "inputs": [{"item": "stone", "count": 4}],
+      "outputs": [{"item": "stone_bricks", "count": 4}]
+    }
+  ]
+}

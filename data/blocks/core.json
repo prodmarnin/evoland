@@ -1,0 +1,21 @@
+{
+  "kind": "block",
+  "version": 1,
+  "definitions": [
+    {"id": "air", "numeric_id": 0, "display_name": "Воздух", "color": "#000000", "solid": false, "liquid": false, "breakable": false, "drop": ""},
+    {"id": "stone", "numeric_id": 1, "display_name": "Камень", "color": "#7d8287", "solid": true, "liquid": false, "breakable": true, "drop": "stone", "hardness": 2.0},
+    {"id": "dirt", "numeric_id": 2, "display_name": "Земля", "color": "#7a5230", "solid": true, "liquid": false, "breakable": true, "drop": "dirt", "hardness": 1.0},
+    {"id": "grass", "numeric_id": 3, "display_name": "Трава", "color": "#4f9a3c", "solid": true, "liquid": false, "breakable": true, "drop": "dirt", "hardness": 1.0},
+    {"id": "sand", "numeric_id": 4, "display_name": "Песок", "color": "#d8c27a", "solid": true, "liquid": false, "breakable": true, "drop": "sand", "hardness": 1.0},
+    {"id": "water", "numeric_id": 5, "display_name": "Вода", "color": "#2e6fa8", "solid": false, "liquid": true, "breakable": false, "drop": "", "hardness": 0.0},
+    {"id": "wood", "numeric_id": 6, "display_name": "Древесина", "color": "#6b4a2b", "solid": true, "liquid": false, "breakable": true, "drop": "wood", "hardness": 1.5},
+    {"id": "leaves", "numeric_id": 7, "display_name": "Листва", "color": "#2f7d32", "solid": true, "liquid": false, "breakable": true, "drop": "leaves", "hardness": 0.5},
+    {"id": "coal_ore", "numeric_id": 8, "display_name": "Угольная руда", "color": "#3a3a3d", "solid": true, "liquid": false, "breakable": true, "drop": "coal_ore", "hardness": 2.5},
+    {"id": "iron_ore", "numeric_id": 9, "display_name": "Железная руда", "color": "#b08d6a", "solid": true, "liquid": false, "breakable": true, "drop": "iron_ore", "hardness": 2.5},
+    {"id": "clay", "numeric_id": 10, "display_name": "Глина", "color": "#9b7a66", "solid": true, "liquid": false, "breakable": true, "drop": "clay", "hardness": 1.0},
+    {"id": "snow", "numeric_id": 11, "display_name": "Снег", "color": "#e8edf2", "solid": true, "liquid": false, "breakable": true, "drop": "snow", "hardness": 0.8},
+    {"id": "bedrock", "numeric_id": 12, "display_name": "Бедрок", "color": "#2a2a2e", "solid": true, "liquid": false, "breakable": false, "drop": "", "hardness": 1.0},
+    {"id": "planks", "numeric_id": 13, "display_name": "Доски", "color": "#b58a4a", "solid": true, "liquid": false, "breakable": true, "drop": "planks", "hardness": 1.2},
+    {"id": "stone_bricks", "numeric_id": 14, "display_name": "Каменный кирпич", "color": "#72777c", "solid": true, "liquid": false, "breakable": true, "drop": "stone_bricks", "hardness": 2.0}
+  ]
+}

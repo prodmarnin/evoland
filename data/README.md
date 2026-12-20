@@ -14,8 +14,11 @@
 ```
 
 Допустимые `kind`: `block`, `biome`, `species_template`, `technology`,
-`building`, `resource`. ID — `lowercase` в `snake_case`/`kebab-case`
+`building`, `resource`, `recipe`. ID — `lowercase` в `snake_case`/`kebab-case`
 (`^[a-z0-9]+(?:[_-][a-z0-9]+)*$`), уникальны в пределах `kind`.
+
+Для `kind: "recipe"` обязательны непустые списки `inputs` и `outputs` из
+объектов `{"item": "<id>", "count": <целое > 0>}` (пример — `data/crafting/recipes.json`).
 
 Для `kind: "technology"` дополнительно обязательны:
 - `cost` — число > 0;

@@ -92,6 +92,29 @@ class ValidateDataTests(unittest.TestCase):
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["files"], 0)
 
+    def test_recipe_kind_valid(self):
+        write_json(self.root / "crafting" / "recipes.json", {
+            "kind": "recipe", "version": 1,
+            "definitions": [
+                {"id": "planks", "inputs": [{"item": "wood", "count": 1}],
+                 "outputs": [{"item": "planks", "count": 2}]},
+            ],
+        })
+        report = vd.validate_directory(self.root)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["kinds"], {"recipe": 1})
+
+    def test_recipe_invalid_counts(self):
+        write_json(self.root / "crafting" / "recipes.json", {
+            "kind": "recipe", "version": 1,
+            "definitions": [
+                {"id": "bad", "inputs": [{"item": "wood", "count": 0}],
+                 "outputs": [{"item": "planks", "count": 1}]},
+            ],
+        })
+        report = vd.validate_directory(self.root)
+        self.assertTrue(any("recipe" in e for e in report["errors"]), report["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

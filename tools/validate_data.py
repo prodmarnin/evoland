@@ -20,7 +20,7 @@ import tempfile
 from collections import defaultdict, deque
 from pathlib import Path
 
-ALLOWED_KINDS = {"block", "biome", "species_template", "technology", "building", "resource"}
+ALLOWED_KINDS = {"block", "biome", "species_template", "technology", "building", "resource", "recipe"}
 ID_RE = re.compile(r"^[a-z0-9]+(?:[_-][a-z0-9]+)*$")
 
 
@@ -95,6 +95,21 @@ def validate_directory(root: Path) -> dict:
                     warnings.append(f"{rel}: технология '{item_id}': повторяющиеся prerequisites")
                 tech_prereqs[item_id] = list(dict.fromkeys(prereqs))
                 tech_where[item_id] = f"{rel}: технология '{item_id}'"
+            if kind == "recipe":
+                for side in ("inputs", "outputs"):
+                    entries = item.get(side)
+                    if not isinstance(entries, list) or not entries:
+                        errors.append(f"{rel}: recipe '{item_id}': {side} должен быть непустым списком")
+                        continue
+                    for entry_index, entry in enumerate(entries):
+                        if not isinstance(entry, dict):
+                            errors.append(f"{rel}: recipe '{item_id}': {side}[{entry_index}] не объект")
+                            continue
+                        if not isinstance(entry.get("item"), str) or not entry.get("item", "").strip():
+                            errors.append(f"{rel}: recipe '{item_id}': {side}[{entry_index}].item пуст")
+                        count = entry.get("count")
+                        if not _is_number(count) or int(count) <= 0 or count != int(count):
+                            errors.append(f"{rel}: recipe '{item_id}': {side}[{entry_index}].count должен быть целым > 0")
 
     # Ссылочная целостность и циклы в технологиях.
     for tid, prereqs in sorted(tech_prereqs.items()):
