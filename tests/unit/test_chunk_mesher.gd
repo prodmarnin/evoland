@@ -107,6 +107,19 @@ func test_collision_faces(t) -> bool:
 	t.eq(faces.size(), 36, "6 граней × 2 треугольника × 3 вершины")
 	return true
 
+func test_solid_ids_collision_excludes_non_solid(t) -> bool:
+	var colors := _colors(t)
+	var padded := _empty_padded()
+	_put_block(padded, 9, 10, 9, 1)   # stone
+	_put_block(padded, 12, 10, 9, 5)  # water (не solid)
+	var data := ChunkMesher.build_mesh_data(padded, 128, colors, 0, {1: true})
+	t.eq(data["face_count"], 12, "меш содержит грани обоих блоков")
+	t.eq(data["collision_indices"].size(), 36, "коллизия только у stone (6 граней)")
+	t.eq(data["collision_vertices"].size(), 24, "24 вершины коллизии")
+	var data_no_solid := ChunkMesher.build_mesh_data(padded, 128, colors)
+	t.eq(data_no_solid["collision_indices"].size(), 0, "без solid_ids коллизия не строится")
+	return true
+
 func test_integration_with_generator(t) -> bool:
 	var registry := BlockRegistry.new()
 	t.eq(registry.load_from_dir("res://data/blocks"), true, "реестр загружен")

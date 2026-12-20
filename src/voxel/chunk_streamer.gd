@@ -17,6 +17,7 @@ class BuildJob:
 	var generator: ChunkGenerator
 	var height: int
 	var colors: Dictionary
+	var solid_ids: Dictionary
 	var cx: int
 	var cz: int
 	var deltas: Dictionary
@@ -28,7 +29,7 @@ class BuildJob:
 		if not deltas.is_empty():
 			padded = generator.apply_deltas_to_padded(padded, cx, cz, deltas)
 		var center: PackedByteArray = generator.extract_center(padded)
-		var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, height, colors)
+		var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, height, colors, 0, solid_ids)
 		mutex.lock()
 		results[Vector2i(cx, cz)] = {"blocks": center, "mesh": mesh_data}
 		mutex.unlock()
@@ -43,6 +44,7 @@ var collision_radius: int = DEFAULT_COLLISION_RADIUS
 var max_tasks: int = 2
 
 var _colors: Dictionary = {}
+var _solid_ids: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
 var _queue: Array[Vector2i] = []
@@ -76,9 +78,13 @@ func configure(world: VoxelWorld, p_material: Material = null, p_target: Node3D 
 	view_radius = maxi(0, p_view_radius)
 	collision_radius = maxi(0, p_collision_radius)
 	_colors = {}
+	_solid_ids = {}
 	if world != null:
 		for numeric_id in world.registry.all_numeric_ids():
-			_colors[int(numeric_id)] = world.registry.get_color(int(numeric_id))
+			var id_int: int = int(numeric_id)
+			_colors[id_int] = world.registry.get_color(id_int)
+			if world.registry.is_solid(id_int):
+				_solid_ids[id_int] = true
 	_target_cell = Vector2i(FAR_COORD, FAR_COORD)
 	_shutting_down = false
 
@@ -189,6 +195,7 @@ func _start_available_tasks() -> void:
 		job.generator = voxel_world.generator
 		job.height = voxel_world.macro.height
 		job.colors = _colors
+		job.solid_ids = _solid_ids
 		job.cx = coord.x
 		job.cz = coord.y
 		job.deltas = voxel_world.get_deltas_for_column(coord.x, coord.y)
@@ -261,9 +268,11 @@ func _attach_collision(coord: Vector2i) -> void:
 	if info["body"] != null:
 		return
 	var mesh_data: Dictionary = info["mesh_data"]
-	var faces: PackedVector3Array = ChunkMesher.collision_faces(mesh_data["vertices"], mesh_data["indices"])
-	if faces.size() == 0:
+	var collision_v: PackedVector3Array = mesh_data.get("collision_vertices", PackedVector3Array())
+	var collision_i: PackedInt32Array = mesh_data.get("collision_indices", PackedInt32Array())
+	if collision_i.size() == 0:
 		return
+	var faces: PackedVector3Array = ChunkMesher.collision_faces(collision_v, collision_i)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 	var body := StaticBody3D.new()
@@ -315,7 +324,7 @@ func load_column_now(cx: int, cz: int) -> bool:
 	var center: PackedByteArray = voxel_world.generator.extract_center(padded)
 	if not voxel_world.install_column(cx, cz, center):
 		return false
-	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors)
+	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids)
 	_create_column_node(coord, mesh_data)
 	return true
 
@@ -327,14 +336,16 @@ func _rebuild_column(coord: Vector2i) -> void:
 	var deltas: Dictionary = voxel_world.get_deltas_for_column(coord.x, coord.y)
 	if not deltas.is_empty():
 		padded = voxel_world.generator.apply_deltas_to_padded(padded, coord.x, coord.y, deltas)
-	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors)
+	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids)
 	var info: Dictionary = _loaded[coord]
 	var mesh_instance: MeshInstance3D = info["mesh_instance"]
 	mesh_instance.mesh = _build_mesh(mesh_data)
 	info["mesh_data"] = mesh_data
 	var body: StaticBody3D = info["body"]
 	if body != null and is_instance_valid(body):
-		var faces: PackedVector3Array = ChunkMesher.collision_faces(mesh_data["vertices"], mesh_data["indices"])
+		var collision_v: PackedVector3Array = mesh_data.get("collision_vertices", PackedVector3Array())
+		var collision_i: PackedInt32Array = mesh_data.get("collision_indices", PackedInt32Array())
+		var faces: PackedVector3Array = ChunkMesher.collision_faces(collision_v, collision_i)
 		var shape := ConcavePolygonShape3D.new()
 		shape.set_faces(faces)
 		var collision_shape: CollisionShape3D = body.get_child(0)
