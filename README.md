@@ -64,6 +64,7 @@ docs/            технический проект, ADR, архитектур�
 - [`docs/superpowers/plans/2026-12-21-evland-m0.md`](docs/superpowers/plans/2026-12-21-evland-m0.md) — план M0.
 - [`docs/architecture.md`](docs/architecture.md) — слои и правила зависимостей.
 - [`docs/simulation-model.md`](docs/simulation-model.md) — время, тики, LOD, детерминизм.
+- [`docs/mvp-plan.md`](docs/mvp-plan.md) — план MVP M0–M4 и критерии приёмки.
 - [`docs/adr/`](docs/adr/) — принятые архитектурные решения.
 
 ## Принципы разработки
