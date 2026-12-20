@@ -58,8 +58,8 @@ func _run_file(path: String) -> void:
 	if path == RUNNER_PATH:
 		return
 	var script: Variant = load(path)
-	if script == null or not (script is Script):
-		print("FAIL %s: не удалось загрузить скрипт" % path)
+	if script == null or not (script is Script) or not script.can_instantiate():
+		print("FAIL %s: не удалось загрузить/скомпилировать скрипт" % path)
 		_failed += 1
 		return
 	var instance: Variant = script.new()
