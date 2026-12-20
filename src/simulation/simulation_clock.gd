@@ -62,16 +62,26 @@ func serialize() -> Dictionary:
 func deserialize(data: Dictionary) -> bool:
 	if not data.has("micro_ticks") or not data.has("paused") or not data.has("time_scale"):
 		return false
-	var ticks_value: Variant = data["micro_ticks"]
+	var ticks_value: Variant = _parse_int(data["micro_ticks"])
 	var paused_value: Variant = data["paused"]
-	var scale_value: Variant = data["time_scale"]
-	if typeof(ticks_value) != TYPE_INT or ticks_value < 0:
+	var scale_value: Variant = _parse_int(data["time_scale"])
+	if ticks_value == null or int(ticks_value) < 0:
 		return false
 	if typeof(paused_value) != TYPE_BOOL:
 		return false
-	if typeof(scale_value) != TYPE_INT or scale_value not in ALLOWED_TIME_SCALES:
+	if scale_value == null or int(scale_value) not in ALLOWED_TIME_SCALES:
 		return false
-	micro_ticks = ticks_value
+	micro_ticks = int(ticks_value)
 	paused = paused_value
-	time_scale = scale_value
+	time_scale = int(scale_value)
 	return true
+
+
+static func _parse_int(value: Variant) -> Variant:
+	if typeof(value) == TYPE_INT:
+		return value
+	if typeof(value) == TYPE_FLOAT:
+		var f: float = value
+		if is_finite(f) and f == floorf(f) and absf(f) <= 2147483647.0:
+			return int(f)
+	return null
