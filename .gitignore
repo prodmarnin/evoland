@@ -1,0 +1,22 @@
+# Godot
+.godot/
+
+# Сборки и временные файлы
+build/
+*.tmp
+*.log
+
+# Сохранения и локальные данные
+saves/
+user_data/
+
+# Python-инструменты
+__pycache__/
+*.pyc
+
+# Рабочее пространство агента
+.superpowers/
+
+# ОС / редакторы
+.DS_Store
+*.swp
