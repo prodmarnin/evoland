@@ -52,8 +52,11 @@ godot --headless --path . --script res://tests/test_runner.gd
 python3 tools/validate_data.py --data data
 python3 tools/validate_data.py --selftest
 
-# Полный локальный quality gate
+# Полный локальный quality gate (тесты, данные, smoke сцены, seed-sweep)
 bash tools/ci.sh
+
+# Seed-sweep отдельно
+godot --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20
 ```
 
 Ожидаемый результат тестов: строка `Results: N passed, 0 failed` и код возврата 0.

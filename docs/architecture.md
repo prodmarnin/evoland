@@ -24,8 +24,17 @@ app/ (composition root, DI, bootstrap)
 6. `save/` работает через `ISaveable`; домены не знают о `SaveManager`.
 7. Внешние зависимости (время, файлы, RNG) инжектируются для headless-тестов.
 
-## Текущее состояние (M0)
+## Текущее состояние (M0 + M1)
 
-Реализованы: `EvolRng`, `GameCalendar`, `SimulationClock`, контракты,
-`CommandBus`, `EventBus`, `StateHash`, `SimulationContext`, `SimulationRunner`,
-headless-раннер тестов и валидатор данных. Доменные модули — задел на M1+.
+M0: `EvolRng`, `GameCalendar`, `SimulationClock`, контракты, `CommandBus`, `EventBus`,
+`StateHash`, `SimulationContext`, `SimulationRunner`, headless-раннер и валидатор данных.
+
+M1: `BlockRegistry`/`RecipeRegistry` (JSON), `MacroWorld` (высота/климат/биомы/реки/
+ресурсы), `ChunkColumn`/`ChunkGenerator` (16×128×16, padded-швы, деревья, руды),
+`ChunkMesher` (face culling, vertex color, отдельная коллизия только для твёрдых
+блоков), `VoxelWorld` + дельты, `ChunkStreamer` (WorkerThreadPool, LOD-радиус,
+коллизия вблизи), `TimeOfDay`, `Inventory`/`Crafting`, `SaveManager` (atomic JSON +
+`.bak`), `PlayerController`, `GameHud`, `GameRoot` и `scenes/main.tscn`.
+
+Следующие этапы: M2 (эволюция/погода/время), M3 (цивилизация/прото-государство),
+M4 (god mode, переключение режимов, полировка).

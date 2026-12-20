@@ -22,6 +22,13 @@ func test_full_world_save_roundtrip(t) -> bool:
 	var pos_b := Vector3i(spawn.x + 1, macro.height - 2, spawn.z)
 	t.eq(world.set_block(pos_a, registry.get_id(&"stone_bricks")), &"", "правка A")
 	t.eq(world.set_block(pos_b, registry.get_id(&"planks")), &"", "правка B")
+	var batch_positions: Array[Vector3i] = []
+	for i in range(100):
+		var batch_pos := Vector3i(spawn.x + 20 + (i % 10), macro.height - 1, spawn.z + 20 + (i / 10))
+		if world.set_block(batch_pos, registry.get_id(&"stone")) != &"":
+			t.fail("пакетная правка %d не применилась" % i)
+			return false
+		batch_positions.append(batch_pos)
 	var inv := Inventory.new()
 	inv.add_item(&"wood", 12)
 	inv.add_item(&"coal_ore", 3)
@@ -43,7 +50,7 @@ func test_full_world_save_roundtrip(t) -> bool:
 	t.eq(loaded["version"], SaveManager.SAVE_VERSION, "версия")
 	t.eq(int(loaded["world"]["seed"]), 2026, "seed мира")
 	t.eq(int(loaded["world"]["generator_version"]), MacroWorld.GENERATOR_VERSION, "версия генератора")
-	t.eq(loaded["deltas"].size(), 2, "две дельты в сохранении")
+	t.eq(loaded["deltas"].size(), 102, "102 дельты в сохранении (2 + 100 пакетных)")
 
 	# Восстанавливаем новый мир по метаданным сохранения.
 	var wmeta: Dictionary = loaded["world"]
@@ -54,6 +61,10 @@ func test_full_world_save_roundtrip(t) -> bool:
 	world2.ensure_column(col.x, col.y)
 	t.eq(world2.get_block(pos_a), registry.get_id(&"stone_bricks"), "правка A восстановлена")
 	t.eq(world2.get_block(pos_b), registry.get_id(&"planks"), "правка B восстановлена")
+	for batch_pos in batch_positions:
+		if world2.get_block(batch_pos) != registry.get_id(&"stone"):
+			t.fail("пакетная правка не восстановлена: %s" % str(batch_pos))
+			return false
 
 	var inv2 := Inventory.new()
 	t.eq(inv2.deserialize(loaded["inventory"]), true, "инвентарь восстановлен")
