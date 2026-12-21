@@ -7,6 +7,7 @@ var clock: SimulationClock = null
 var player: PlayerController = null
 var registry: BlockRegistry = null
 var evolution: EvolutionEngine = null
+var civilization: CivilizationEngine = null
 var creatures: CreatureManager = null
 var weather: Dictionary = {}
 
@@ -78,7 +79,7 @@ func _build() -> void:
 
 	_help_label = Label.new()
 	_help_label.text = "WASD — движение, Space — прыжок, Shift — бег, V — 1/3 лицо\n" \
-		+ "ЛКМ — сломать блок, ПКМ — поставить, 1–9 — слот, C — крафт\n" \
+		+ "ЛКМ — сломать блок, ПКМ — поставить, 1–9 — слот, C — крафт, G — государство\n" \
 		+ "F5 — сохранить, F9 — загрузить, T — скорость времени, Esc — курсор"
 	_style_label(_help_label, 13)
 	add_child(_help_label)
@@ -148,6 +149,9 @@ func _environment_line() -> String:
 		parts.append("виды: %d (разумных %d), жизнь: %d, месяц: %d" % [alive, sapient, total, evolution.month_index])
 	if creatures != null:
 		parts.append("существ рядом: %d" % creatures.get_creature_count())
+	if civilization != null:
+		parts.append("государства: %d, поселения: %d" % [
+			civilization.state_order.size(), civilization.settlements.size()])
 	if parts.is_empty():
 		return "мир: —"
 	return " | ".join(parts)

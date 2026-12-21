@@ -26,6 +26,7 @@ var inventory: Inventory = null
 var yaw: float = 0.0
 var pitch: float = -0.15
 var third_person: bool = false
+var ui_blocked: bool = false
 
 var head: Node3D = null
 var camera: Camera3D = null
@@ -83,6 +84,21 @@ func _ready() -> void:
 		_mouse_captured = false
 
 
+func set_ui_blocked(blocked: bool) -> void:
+	ui_blocked = blocked
+	set_physics_process(not blocked)
+	set_process_unhandled_input(not blocked)
+	if DisplayServer.get_name() == "headless":
+		_mouse_captured = false if blocked else true
+		return
+	if blocked:
+		_mouse_captured = false
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_mouse_captured = true
+
+
 func apply_view_state() -> void:
 	rotation.y = yaw
 	if head != null:
@@ -103,6 +119,8 @@ func _event_key(event: InputEventKey) -> int:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if ui_blocked:
+		return
 	if event is InputEventMouseMotion and _mouse_captured:
 		var motion: InputEventMouseMotion = event
 		yaw -= motion.relative.x * MOUSE_SENSITIVITY
@@ -148,6 +166,8 @@ func _toggle_mouse() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if ui_blocked:
+		return
 	if is_on_floor():
 		if velocity.y < 0.0:
 			velocity.y = 0.0

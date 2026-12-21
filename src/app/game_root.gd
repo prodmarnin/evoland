@@ -1,6 +1,6 @@
 class_name GameRoot
 extends Node3D
-# Composition root этапа M1: собирает мир, стример, персонажа, HUD и сохранения.
+# Composition root: мир, стример, персонаж, HUD, эволюция, цивилизация, UI государства.
 
 const DEFAULT_SEED: int = 20261221
 const SAVE_PATH: String = "user://saves/evoland_world.json"
@@ -16,6 +16,9 @@ var player: PlayerController
 var inventory: Inventory
 var clock: SimulationClock
 var evolution: EvolutionEngine
+var civilization: CivilizationEngine
+var world_sim: WorldSimulation
+var state_panel: StatePanel
 var creatures: CreatureManager
 var weather: Dictionary = {}
 var hud: GameHud
@@ -28,6 +31,8 @@ var _save_path: String = SAVE_PATH
 var _weather_cell: Vector2i = Vector2i(-999999, -999999)
 var _weather_day: int = -1
 var _last_event_key: String = ""
+var _last_civ_event_key: String = ""
+var state_panel_open: bool = false
 
 
 func _ready() -> void:
@@ -48,8 +53,8 @@ func _ready() -> void:
 	_update_evolution()
 	_update_weather()
 	_update_day_night()
-	show_status("EVOLAND M2: эволюция и погода • C — крафт, F5/F9 — сейв/лоад, T — скорость")
-	print("EVOLAND M2 ready: seed=%d, spawn=%s, blocks=%d, recipes=%d, species=%d" % [
+	show_status("EVOLAND M3: G — государство • C — крафт, F5/F9 — сейв/лоад, T — скорость")
+	print("EVOLAND M3 ready: seed=%d, spawn=%s, blocks=%d, recipes=%d, species=%d" % [
 		_seed, str(player.global_position), registry.size(), recipes.size(),
 		evolution.order.size(),
 	])
@@ -95,7 +100,9 @@ func _start_new_world(world_seed: int) -> void:
 	streamer.set_target_position(spawn_pos)
 	streamer.load_column_now(spawn.x / 16, spawn.z / 16)
 	streamer.tick_streamer()
-	evolution = EvolutionEngine.new(world_seed, macro_world)
+	world_sim = WorldSimulation.new(world_seed, macro_world)
+	evolution = world_sim.evolution
+	civilization = world_sim.civilization
 	creatures = CreatureManager.new()
 	creatures.name = "Creatures"
 	creatures.max_creatures = 10
@@ -131,6 +138,7 @@ func _create_player_and_hud() -> void:
 	hud.player = player
 	hud.registry = registry
 	hud.evolution = evolution
+	hud.civilization = civilization
 	hud.creatures = creatures
 	hud.weather = weather
 	add_child(hud)
@@ -146,6 +154,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key_event: InputEventKey = event
 		var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
+		if key == KEY_G:
+			_set_state_panel_open(not state_panel_open)
+			return
+		if state_panel_open:
+			if key == KEY_ESCAPE:
+				_set_state_panel_open(false)
+			return
 		if key == KEY_T and clock != null:
 			var next_scale: int = 1
 			match clock.time_scale:
@@ -175,16 +190,106 @@ func _process(delta: float) -> void:
 
 
 func _update_evolution(max_steps: int = 8) -> void:
-	if clock == null or evolution == null:
+	if clock == null or world_sim == null or evolution == null or civilization == null:
 		return
 	var target_month: int = clock.day() / 30
 	var steps: int = 0
 	while evolution.month_index < target_month and steps < max_steps:
-		evolution.tick_month()
+		world_sim.tick_month()
 		steps += 1
 		_notify_last_event()
+		_notify_civ_event()
+	if steps > 0:
+		_ensure_player_state()
+		_materialize_settlements()
+		if state_panel_open and state_panel != null:
+			state_panel.refresh()
 	if hud != null:
 		hud.evolution = evolution
+		hud.civilization = civilization
+
+
+func _ensure_player_state() -> void:
+	if civilization == null or civilization.state_order.is_empty():
+		return
+	if civilization.player_state_id == &"" or not civilization.states.has(civilization.player_state_id):
+		civilization.set_player_state(civilization.state_order[0])
+	if state_panel != null:
+		state_panel.state_id = civilization.player_state_id
+
+
+func _materialize_settlements() -> void:
+	if civilization == null or voxel_world == null or registry == null or macro_world == null:
+		return
+	for settlement in civilization.settlements:
+		if bool(settlement.get("materialized", false)):
+			continue
+		SettlementMaterializer.materialize(voxel_world, registry, settlement, macro_world, streamer)
+
+
+func _state_name_text(state_id_text: String) -> String:
+	if civilization == null:
+		return state_id_text
+	var sid := StringName(state_id_text)
+	if civilization.states.has(sid):
+		return str(civilization.states[sid]["name"])
+	return state_id_text
+
+
+func _settlement_name_text(settlement_id_text: String) -> String:
+	if civilization != null:
+		for settlement in civilization.settlements:
+			if str(settlement["id"]) == settlement_id_text:
+				return str(settlement["name"])
+	return settlement_id_text
+
+
+func _notify_civ_event() -> void:
+	if civilization == null or civilization.events.is_empty():
+		return
+	var event: Dictionary = civilization.events[civilization.events.size() - 1]
+	var key: String = "%d|%s|%s|%s|%s" % [
+		int(event.get("month", 0)), str(event.get("type", "")),
+		str(event.get("state", "")), str(event.get("settlement", "")),
+		str(event.get("target", event.get("partner", event.get("tech", "")))),
+	]
+	if key == _last_civ_event_key:
+		return
+	_last_civ_event_key = key
+	if int(event.get("month", -1)) != civilization.month_index:
+		return
+	match str(event.get("type", "")):
+		"state_founded":
+			show_status("Основано государство: %s" % _state_name_text(str(event.get("state", ""))))
+		"settlement_founded":
+			show_status("Основано поселение: %s" % _settlement_name_text(str(event.get("settlement", ""))))
+		"tech_unlocked":
+			var tech_id := StringName(str(event.get("tech", "")))
+			var tech_name: String = str(tech_id)
+			if civilization.tech != null:
+				var definition: Dictionary = civilization.tech.get_definition(tech_id)
+				if not definition.is_empty():
+					tech_name = str(definition["name"])
+			show_status("Открыта технология: %s" % tech_name)
+		"trade_agreement":
+			show_status("Торговое соглашение: %s ↔ %s" % [
+				_state_name_text(str(event.get("state", ""))),
+				_state_name_text(str(event.get("partner", "")))])
+		"war_declared":
+			show_status("Война: %s против %s" % [
+				_state_name_text(str(event.get("attacker", ""))),
+				_state_name_text(str(event.get("defender", "")))])
+		"battle":
+			show_status("Битва: %s против %s (потери %d / %d)" % [
+				_state_name_text(str(event.get("attacker", ""))),
+				_state_name_text(str(event.get("defender", ""))),
+				int(event.get("loss_attacker", 0)), int(event.get("loss_defender", 0))])
+		"peace_signed":
+			show_status("Мир: победитель %s, дань %.1f" % [
+				_state_name_text(str(event.get("winner", ""))), float(event.get("tribute", 0.0))])
+		"law_changed":
+			if str(event.get("state", "")) == str(civilization.player_state_id):
+				show_status("Закон изменён: %s" % str(event.get("law", "")))
 
 
 func _notify_last_event() -> void:
@@ -277,7 +382,7 @@ func save_game() -> void:
 		"pitch": player.pitch,
 		"third_person": player.third_person,
 	}
-	var data: Dictionary = SaveManager.build_state(voxel_world, player_state, inventory, clock, evolution)
+	var data: Dictionary = SaveManager.build_state(voxel_world, player_state, inventory, clock, evolution, civilization)
 	var error: Error = SaveManager.save_atomic(_save_path, data)
 	if error == OK:
 		show_status("Сохранено: %s" % _save_path)
@@ -325,6 +430,31 @@ func load_game() -> void:
 	else:
 		restored_evolution = EvolutionEngine.new(_seed, macro_world)
 	evolution = restored_evolution
+
+	var restored_tech := TechnologyRegistry.new()
+	restored_tech.load_from_file()
+	var civil_value: Variant = loaded.get("civilization", {})
+	var restored_civilization: CivilizationEngine
+	var needs_civ_init: bool = true
+	if typeof(civil_value) == TYPE_DICTIONARY and not bool(civil_value.get("needs_init", false)):
+		restored_civilization = CivilizationEngine.new(_seed, macro_world, restored_tech, false)
+		if restored_civilization.deserialize_state(civil_value):
+			needs_civ_init = false
+		else:
+			restored_civilization = CivilizationEngine.new(_seed, macro_world, restored_tech)
+	else:
+		restored_civilization = CivilizationEngine.new(_seed, macro_world, restored_tech)
+	if needs_civ_init:
+		# Миграция v1/v2: досчитываем цивилизацию по итоговому срезу эволюции.
+		var guard: int = 0
+		var target_month: int = restored_evolution.month_index
+		while restored_civilization.month_index < target_month and guard < 2400:
+			restored_civilization.tick_month(restored_evolution.sapient_populations())
+			guard += 1
+	civilization = restored_civilization
+	world_sim = WorldSimulation.new(_seed, macro_world, false)
+	world_sim.evolution = evolution
+	world_sim.civilization = civilization
 	if creatures == null:
 		creatures = CreatureManager.new()
 		creatures.name = "Creatures"
@@ -334,6 +464,7 @@ func load_game() -> void:
 	_weather_cell = Vector2i(-999999, -999999)
 	_weather_day = -1
 	_last_event_key = ""
+	_last_civ_event_key = ""
 	streamer.configure(voxel_world, streamer.material, player, VIEW_RADIUS, COLLISION_RADIUS)
 	player.voxel_world = voxel_world
 	player.streamer = streamer
@@ -354,8 +485,15 @@ func load_game() -> void:
 	hud.clock = clock
 	hud.player = player
 	hud.evolution = evolution
+	hud.civilization = civilization
 	hud.creatures = creatures
+	_ensure_player_state()
 	_update_evolution(240)
+	_materialize_settlements()
+	if state_panel != null:
+		state_panel.setup(civilization, macro_world, civilization.player_state_id)
+		if not state_panel_open:
+			state_panel.visible = false
 	_update_weather()
 	hud.weather = weather
 	if creatures != null:
@@ -364,6 +502,146 @@ func load_game() -> void:
 	_update_day_night()
 	hud.refresh()
 	show_status("Мир загружен")
+
+
+func _set_state_panel_open(open: bool) -> void:
+	if open and civilization == null:
+		return
+	state_panel_open = open
+	if open:
+		if state_panel == null:
+			state_panel = StatePanel.new()
+			state_panel.name = "StatePanel"
+			add_child(state_panel)
+			_connect_state_panel()
+		_ensure_player_state()
+		state_panel.setup(civilization, macro_world, civilization.player_state_id)
+		state_panel.visible = true
+		if player != null:
+			player.set_ui_blocked(true)
+		if DisplayServer.get_name() != "headless":
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		if state_panel != null:
+			state_panel.visible = false
+		if player != null:
+			player.set_ui_blocked(false)
+
+
+func _connect_state_panel() -> void:
+	state_panel.close_requested.connect(_on_panel_close_requested)
+	state_panel.tax_change_requested.connect(_on_panel_tax_change)
+	state_panel.law_toggle_requested.connect(_on_panel_law_toggle)
+	state_panel.research_requested.connect(_on_panel_research)
+	state_panel.trade_requested.connect(_on_panel_trade)
+	state_panel.war_requested.connect(_on_panel_war)
+	state_panel.peace_requested.connect(_on_panel_peace)
+	state_panel.recruit_requested.connect(_on_panel_recruit)
+	state_panel.army_step_requested.connect(_on_panel_army_step)
+	state_panel.state_selected.connect(_on_panel_state_selected)
+
+
+func _refresh_panel_and_hud() -> void:
+	if state_panel != null and state_panel_open:
+		state_panel.refresh()
+	if hud != null:
+		hud.civilization = civilization
+		hud.refresh()
+
+
+func _on_panel_close_requested() -> void:
+	_set_state_panel_open(false)
+
+
+func _on_panel_tax_change(p_state_id: StringName, delta: float) -> void:
+	if civilization == null or not civilization.states.has(p_state_id):
+		return
+	var rate: float = float(civilization.states[p_state_id]["tax_rate"])
+	if civilization.set_tax_rate(p_state_id, clampf(rate + delta, 0.0, 0.5)):
+		show_status("Ставка налога: %d%%" % int(round((rate + delta) * 100.0)))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_law_toggle(p_state_id: StringName, law_id: StringName) -> void:
+	if civilization != null and civilization.toggle_law(p_state_id, law_id):
+		show_status("Закон изменён: %s" % str(law_id))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_research(p_state_id: StringName, tech_id: StringName) -> void:
+	if civilization != null and civilization.set_research(p_state_id, tech_id):
+		show_status("Исследование: %s" % str(tech_id))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_trade(p_state_id: StringName, target_id: StringName) -> void:
+	if civilization != null and civilization.propose_trade(p_state_id, target_id):
+		show_status("Торговое соглашение заключено")
+	else:
+		show_status("Отказ: нужны хорошие отношения и мир")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_war(p_state_id: StringName, target_id: StringName) -> void:
+	if civilization != null and civilization.declare_war(p_state_id, target_id):
+		show_status("Война объявлена")
+	else:
+		show_status("Война невозможна")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_peace(p_state_id: StringName, target_id: StringName) -> void:
+	if civilization != null and civilization.propose_peace(p_state_id, target_id):
+		show_status("Мир заключён")
+	else:
+		show_status("Мир отклонён")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_recruit(p_state_id: StringName) -> void:
+	if civilization != null and civilization.recruit_army(p_state_id, 5):
+		show_status("Нанято 5 солдат")
+	else:
+		show_status("Недостаточно казны для найма")
+	_refresh_panel_and_hud()
+
+
+func _settlement_cell_by_id(settlement_id: StringName) -> Vector2i:
+	if civilization == null:
+		return Vector2i(-1, -1)
+	for settlement in civilization.settlements:
+		if settlement["id"] == settlement_id:
+			return settlement["cell"]
+	return Vector2i(-1, -1)
+
+
+func _on_panel_army_step(p_state_id: StringName) -> void:
+	if civilization == null or not civilization.states.has(p_state_id):
+		return
+	var state: Dictionary = civilization.states[p_state_id]
+	var target_cell := Vector2i(-1, -1)
+	if not (state["wars"] as Array).is_empty():
+		var enemy_id := StringName(str(state["wars"][0]))
+		if civilization.states.has(enemy_id):
+			target_cell = _settlement_cell_by_id(civilization.states[enemy_id]["capital_settlement"])
+	else:
+		for sid in civilization.state_order:
+			if sid != p_state_id:
+				target_cell = _settlement_cell_by_id(civilization.states[sid]["capital_settlement"])
+				break
+	if target_cell.x >= 0 and civilization.army_step_toward(p_state_id, target_cell):
+		show_status("Армия продвинулась")
+	else:
+		show_status("Армия не может шагнуть к цели")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_state_selected(p_state_id: StringName) -> void:
+	if civilization != null and civilization.set_player_state(p_state_id):
+		if state_panel != null:
+			state_panel.state_id = p_state_id
+		show_status("Выбрано государство: %s" % str(civilization.states[p_state_id]["name"]))
+	_refresh_panel_and_hud()
 
 
 func _exit_tree() -> void:

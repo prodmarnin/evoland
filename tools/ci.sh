@@ -52,7 +52,7 @@ if ! timeout 60 "$GODOT_BIN" --headless --path . --fixed-fps 60 --quit-after 30 
   tail -60 "$SCENE_LOG" >&2
   exit 1
 fi
-if ! grep -q "EVOLAND M2 ready" "$SCENE_LOG"; then
+if ! grep -q "EVOLAND M3 ready" "$SCENE_LOG"; then
   echo "ОШИБКА: главная сцена не вывела маркер готовности" >&2
   tail -40 "$SCENE_LOG" >&2
   exit 1
@@ -62,7 +62,7 @@ if grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$SCENE_LOG" >/
   grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$SCENE_LOG" >&2 || true
   exit 1
 fi
-grep "EVOLAND M2 ready" "$SCENE_LOG"
+grep "EVOLAND M3 ready" "$SCENE_LOG"
 
 echo "[6/7] Seed sweep (200 seed, 20 чанков)..."
 if ! timeout 120 "$GODOT_BIN" --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20 >"$SWEEP_LOG" 2>&1; then
