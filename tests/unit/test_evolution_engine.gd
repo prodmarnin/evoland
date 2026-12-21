@@ -115,6 +115,45 @@ func test_materialize_local(t) -> bool:
 	t.eq(engine.materialize_local(cell, 0), [], "budget=0 → пусто")
 	return true
 
+func test_natural_sapience_and_populations(t) -> bool:
+	var engine := _make(2026)
+	t.eq(engine.sapient_populations(), [], "в начале разумных видов нет")
+	var found_sapient := false
+	for i in range(120):
+		engine.tick_month()
+		if not engine.sapient_species().is_empty():
+			found_sapient = true
+			break
+	t.check(found_sapient, "за 120 месяцев на seed 2026 появляется разумный вид")
+	t.gt(engine.sapience_count, 0, "счётчик разумности увеличен")
+	var pops := engine.sapient_populations()
+	t.gt(pops.size(), 0, "sapient_populations не пуст")
+	var has_event := false
+	for event in engine.events:
+		if event["type"] == "sapience":
+			has_event = true
+	t.check(has_event, "событие sapience записано")
+	for rec in pops:
+		var sid := StringName(str(rec["id"]))
+		t.check(engine.species.has(sid), "вид %s существует" % str(sid))
+		t.eq(engine.species[sid]["sapient"], true, "вид %s разумен" % str(sid))
+		t.eq(engine.species[sid]["extinct"], false, "вид %s не вымер" % str(sid))
+		var pop: PackedInt32Array = rec["population"]
+		t.eq(pop.size(), engine.cell_count, "плотная популяция по клеткам")
+		var total := 0
+		for value in pop:
+			total += value
+		t.eq(total, int(rec["total_population"]), "сумма популяции совпадает")
+		t.eq(Genome.validate(rec["genome"]), true, "геном в срезе валиден")
+		t.check(rec["derived"].has("sapience_potential"), "derived в срезе есть")
+	var a := _make(42)
+	var b := _make(42)
+	for i in range(80):
+		a.tick_month()
+		b.tick_month()
+	t.eq(a.sapient_populations(), b.sapient_populations(), "срез разумных популяций детерминирован")
+	return true
+
 func test_serialization_roundtrip_and_validation(t) -> bool:
 	var a := _make(555)
 	for i in range(15):

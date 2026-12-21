@@ -28,7 +28,9 @@ const MUTATION_AMPLITUDE: float = 0.008
 const SPECIATION_DIVERGENCE: float = 0.11
 const SPECIATION_MIN_POP: int = 80
 const MAX_SPECIES: int = 4
-const SAPIENCE_THRESHOLD: float = 0.72
+# Порог подобран по модели оптимума M2 (максимум sapience_potential ~0.68):
+# 0.62 позволяет разумности возникнуть естественно за 3–6 игровых лет.
+const SAPIENCE_THRESHOLD: float = 0.62
 const SAPIENCE_MIN_POP: int = 100
 const SAPIENCE_MIN_AGE_MONTHS: int = 24
 const MAX_EVENTS: int = 128
@@ -427,6 +429,24 @@ func sapient_species() -> Array[StringName]:
 	for sid in order:
 		if species[sid]["sapient"] and not species[sid]["extinct"]:
 			out.append(sid)
+	return out
+
+
+func sapient_populations() -> Array[Dictionary]:
+	# Срез для цивилизации: живые разумные виды с плотной популяцией по макроклеткам.
+	var out: Array[Dictionary] = []
+	for sid in sapient_species():
+		var sp: Dictionary = species[sid]
+		var pop: PackedInt32Array = sp["population"]
+		out.append({
+			"id": sid,
+			"name": sp["name"],
+			"role": sp["role"],
+			"genome": sp["genome"].duplicate(true),
+			"derived": sp["derived"].duplicate(true),
+			"total_population": int(sp["total_population"]),
+			"population": pop.duplicate(),
+		})
 	return out
 
 
