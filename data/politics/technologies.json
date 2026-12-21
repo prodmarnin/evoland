@@ -1,0 +1,55 @@
+{
+  "kind": "technology",
+  "version": 1,
+  "definitions": [
+    {
+      "id": "agriculture",
+      "name": "Земледелие",
+      "cost": 40,
+      "prerequisites": [],
+      "effects": {"food_mult": 1.15}
+    },
+    {
+      "id": "masonry",
+      "name": "Каменная кладка",
+      "cost": 50,
+      "prerequisites": [],
+      "effects": {"production_mult": 1.10}
+    },
+    {
+      "id": "writing",
+      "name": "Письменность",
+      "cost": 60,
+      "prerequisites": ["agriculture"],
+      "effects": {"research_mult": 1.25}
+    },
+    {
+      "id": "irrigation",
+      "name": "Ирригация",
+      "cost": 80,
+      "prerequisites": ["agriculture"],
+      "effects": {"food_mult": 1.15}
+    },
+    {
+      "id": "bronze_working",
+      "name": "Бронзовое дело",
+      "cost": 90,
+      "prerequisites": ["masonry"],
+      "effects": {"army_mult": 1.25}
+    },
+    {
+      "id": "statecraft",
+      "name": "Государственное управление",
+      "cost": 110,
+      "prerequisites": ["writing"],
+      "effects": {"tax_mult": 1.20}
+    },
+    {
+      "id": "engineering",
+      "name": "Инженерия",
+      "cost": 140,
+      "prerequisites": ["masonry", "irrigation"],
+      "effects": {"production_mult": 1.15}
+    }
+  ]
+}
