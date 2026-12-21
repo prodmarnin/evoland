@@ -107,6 +107,71 @@ func test_collision_faces(t) -> bool:
 	t.eq(faces.size(), 36, "6 граней × 2 треугольника × 3 вершины")
 	return true
 
+func test_collision_faces_winding_for_physics(t) -> bool:
+	# Godot ConcavePolygonShape3D с backface_collision=false считает лицевой
+	# стороной треугольники с часовой обмоткой: геометрическая нормаль (cross)
+	# должна смотреть внутрь блока, иначе капсула падает сквозь террейн.
+	var colors := _colors(t)
+	var padded := _empty_padded()
+	_put_block(padded, 9, 10, 9, 1)
+	var data := ChunkMesher.build_mesh_data(padded, 128, colors, 0, {1: true})
+	var faces: PackedVector3Array = ChunkMesher.collision_faces(
+		data["collision_vertices"], data["collision_indices"])
+	t.eq(faces.size() % 3, 0, "число вершин кратно трём")
+	var center := Vector3(8.5, 10.5, 8.5)
+	var checked := 0
+	for tri in range(faces.size() / 3):
+		var a: Vector3 = faces[tri * 3]
+		var b: Vector3 = faces[tri * 3 + 1]
+		var c: Vector3 = faces[tri * 3 + 2]
+		var cross: Vector3 = (b - a).cross(c - a)
+		var centroid: Vector3 = (a + b + c) / 3.0
+		var outward: Vector3 = (centroid - center).normalized()
+		t.check(cross.length() > 0.01, "треугольник %d не вырожден" % tri)
+		t.check(cross.dot(outward) < 0.0, "треугольник %d имеет лицевую обмотку Godot" % tri)
+		checked += 1
+	t.eq(checked, 12, "проверены все 12 треугольников куба")
+	return true
+
+func test_textured_mesh_uvs_for_blocks(t) -> bool:
+	var colors := _colors(t)
+	var registry := BlockRegistry.new()
+	registry.load_from_dir("res://data/blocks")
+	var bt := BlockTextures.new()
+	t.eq(bt.load_from_file("res://assets/textures/EVOLAND_ATLAS.json", registry), true, "текстуры блоков загружены")
+	var stone_id: int = registry.get_id(&"stone")
+	var grass_id: int = registry.get_id(&"grass")
+	var padded := _empty_padded()
+	_put_block(padded, 9, 10, 9, stone_id)
+	_put_block(padded, 12, 10, 9, grass_id)
+	var data := ChunkMesher.build_mesh_data(padded, 128, colors, 0, {}, bt.face_uvs)
+	var uvs: PackedVector2Array = data["uvs"]
+	t.eq(uvs.size(), data["vertices"].size(), "UV на каждую вершину")
+	t.gt(uvs.size(), 0, "UV сгенерированы")
+	for uv in uvs:
+		t.check(uv.x >= 0.0 and uv.x <= 1.0 and uv.y >= 0.0 and uv.y <= 1.0, "UV в [0,1]")
+	# У одиночного блока грани идут в порядке +X,-X,+Y,-Y,+Z,-Z; верхняя — вершины 8..11.
+	var grass_faces: Dictionary = bt.face_uvs[grass_id]
+	var top_rects: Array = grass_faces["top"]
+	# Второй блок в padded-координатах (lx=11) идёт после первого: его верх — вершины 8+24..11+24 = 32..35.
+	var top_uv_min := Vector2(1e9, 1e9)
+	var top_uv_max := Vector2(-1e9, -1e9)
+	for i in range(32, 36):
+		top_uv_min.x = minf(top_uv_min.x, uvs[i].x)
+		top_uv_min.y = minf(top_uv_min.y, uvs[i].y)
+		top_uv_max.x = maxf(top_uv_max.x, uvs[i].x)
+		top_uv_max.y = maxf(top_uv_max.y, uvs[i].y)
+	var matched := false
+	for raw_rect in top_rects:
+		var rect: Rect2 = raw_rect
+		if absf(top_uv_min.x - rect.position.x) < 0.0001 and absf(top_uv_min.y - rect.position.y) < 0.0001 \
+				and absf(top_uv_max.x - rect.end.x) < 0.0001 and absf(top_uv_max.y - rect.end.y) < 0.0001:
+			matched = true
+	t.check(matched, "верх травы использует UV-регион grass_top из атласа")
+	var plain := ChunkMesher.build_mesh_data(padded, 128, colors, 0, {})
+	t.eq((plain["uvs"] as PackedVector2Array).size(), 0, "без текстур UV пусты")
+	return true
+
 func test_solid_ids_collision_excludes_non_solid(t) -> bool:
 	var colors := _colors(t)
 	var padded := _empty_padded()

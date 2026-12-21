@@ -24,6 +24,7 @@ var weather: Dictionary = {}
 var hud: GameHud
 var sun: DirectionalLight3D
 var world_env: WorldEnvironment
+var _sky_material: ProceduralSkyMaterial = null
 
 var _seed: int = DEFAULT_SEED
 var _time_accumulator: float = 0.0
@@ -74,14 +75,36 @@ func _create_environment() -> void:
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.45, 0.65, 0.88)
+	_sky_material = ProceduralSkyMaterial.new()
+	_sky_material.sky_top_color = Color(0.16, 0.40, 0.78)
+	_sky_material.sky_horizon_color = Color(0.60, 0.78, 0.95)
+	_sky_material.sky_curve = 0.12
+	_sky_material.ground_bottom_color = Color(0.06, 0.08, 0.10)
+	_sky_material.ground_horizon_color = Color(0.42, 0.52, 0.62)
+	_sky_material.ground_curve = 0.08
+	_sky_material.sun_angle_max = 20.0
+	_sky_material.sun_curve = 0.12
+	var sky := Sky.new()
+	sky.sky_material = _sky_material
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.75, 0.82, 0.9)
 	env.ambient_light_energy = 0.6
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.62, 0.75, 0.88)
+	env.fog_density = 0.0022
+	env.fog_sky_affect = 0.35
+	env.fog_aerial_perspective = 0.4
+	env.glow_enabled = true
+	env.glow_intensity = 0.18
+	env.glow_strength = 0.85
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.05
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
@@ -347,16 +370,28 @@ func _update_day_night() -> void:
 	var precip: float = clampf(float(weather.get("precipitation", 0.0)), 0.0, 1.0)
 	var kind := StringName(str(weather.get("kind", &"clear")))
 	var overcast: float = clampf(precip * 0.9, 0.0, 0.65)
+	sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.68, 0.40),
+		clampf(1.0 - daylight * 1.8, 0.0, 1.0) * 0.6)
 	sun.light_energy = (0.05 + daylight * 1.15) * (1.0 - overcast * 0.55)
 	var env: Environment = world_env.environment
 	if env != null:
-		var night_color := Color(0.03, 0.05, 0.12)
-		var day_color := Color(0.45, 0.65, 0.88)
-		var sky_color: Color = night_color.lerp(day_color, daylight)
+		var night_top := Color(0.008, 0.015, 0.05)
+		var day_top := Color(0.16, 0.40, 0.78)
+		var night_horizon := Color(0.025, 0.04, 0.09)
+		var day_horizon := Color(0.60, 0.78, 0.95)
+		var sky_top: Color = night_top.lerp(day_top, daylight)
+		var sky_horizon: Color = night_horizon.lerp(day_horizon, daylight)
 		if overcast > 0.0:
-			var cloud := Color(0.58, 0.62, 0.68) if kind != &"snow" else Color(0.80, 0.84, 0.90)
-			sky_color = sky_color.lerp(cloud, overcast * daylight)
-		env.background_color = sky_color
+			var cloud_top := Color(0.28, 0.32, 0.38) if kind != &"snow" else Color(0.56, 0.60, 0.66)
+			var cloud_horizon := Color(0.52, 0.56, 0.62) if kind != &"snow" else Color(0.76, 0.80, 0.86)
+			sky_top = sky_top.lerp(cloud_top, overcast * daylight)
+			sky_horizon = sky_horizon.lerp(cloud_horizon, overcast * daylight)
+		if _sky_material != null:
+			_sky_material.sky_top_color = sky_top
+			_sky_material.sky_horizon_color = sky_horizon
+			_sky_material.ground_horizon_color = sky_horizon.darkened(0.32)
+			_sky_material.ground_bottom_color = Color(0.05, 0.07, 0.09).lerp(Color(0.10, 0.12, 0.14), daylight)
+		env.fog_light_color = sky_horizon.lerp(Color(0.65, 0.75, 0.85), 0.25)
 		env.ambient_light_energy = (0.18 + daylight * 0.55) * (1.0 - overcast * 0.25)
 		env.ambient_light_color = Color(0.45, 0.55, 0.78).lerp(Color(0.78, 0.84, 0.92), daylight)
 

@@ -18,6 +18,7 @@ class BuildJob:
 	var height: int
 	var colors: Dictionary
 	var solid_ids: Dictionary
+	var texture_faces: Dictionary
 	var cx: int
 	var cz: int
 	var deltas: Dictionary
@@ -29,7 +30,7 @@ class BuildJob:
 		if not deltas.is_empty():
 			padded = generator.apply_deltas_to_padded(padded, cx, cz, deltas)
 		var center: PackedByteArray = generator.extract_center(padded)
-		var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, height, colors, 0, solid_ids)
+		var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, height, colors, 0, solid_ids, texture_faces)
 		mutex.lock()
 		results[Vector2i(cx, cz)] = {"blocks": center, "mesh": mesh_data}
 		mutex.unlock()
@@ -37,6 +38,7 @@ class BuildJob:
 
 var voxel_world: VoxelWorld = null
 var material: Material
+var block_textures: BlockTextures = null
 var target: Node3D = null
 var target_position: Vector3 = Vector3.ZERO
 var view_radius: int = DEFAULT_VIEW_RADIUS
@@ -45,6 +47,7 @@ var max_tasks: int = 2
 
 var _colors: Dictionary = {}
 var _solid_ids: Dictionary = {}
+var _texture_faces: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
 var _queue: Array[Vector2i] = []
@@ -68,23 +71,49 @@ static func _default_material() -> StandardMaterial3D:
 	return mat
 
 
+static func _textured_material(atlas_texture: Texture2D) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = atlas_texture
+	mat.vertex_color_use_as_albedo = false
+	mat.roughness = 0.95
+	mat.metallic = 0.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat.alpha_scissor_threshold = 0.5
+	return mat
+
+
 func configure(world: VoxelWorld, p_material: Material = null, p_target: Node3D = null,
 		p_view_radius: int = DEFAULT_VIEW_RADIUS, p_collision_radius: int = DEFAULT_COLLISION_RADIUS) -> void:
 	if voxel_world != null:
 		shutdown()
 	voxel_world = world
-	material = p_material if p_material != null else _default_material()
 	target = p_target
 	view_radius = maxi(0, p_view_radius)
 	collision_radius = maxi(0, p_collision_radius)
 	_colors = {}
 	_solid_ids = {}
+	_texture_faces = {}
+	block_textures = null
 	if world != null:
 		for numeric_id in world.registry.all_numeric_ids():
 			var id_int: int = int(numeric_id)
 			_colors[id_int] = world.registry.get_color(id_int)
 			if world.registry.is_solid(id_int):
 				_solid_ids[id_int] = true
+		var bt := BlockTextures.new()
+		if bt.load_default(world.registry):
+			block_textures = bt
+			_texture_faces = bt.face_uvs
+		else:
+			push_warning("EVOLAND: текстуры блоков не подключены (%s), используется vertex color" % bt.last_error)
+	if p_material != null:
+		material = p_material
+	elif block_textures != null and block_textures.texture != null:
+		material = _textured_material(block_textures.texture)
+	else:
+		material = _default_material()
 	_target_cell = Vector2i(FAR_COORD, FAR_COORD)
 	_shutting_down = false
 
@@ -196,6 +225,7 @@ func _start_available_tasks() -> void:
 		job.height = voxel_world.macro.height
 		job.colors = _colors
 		job.solid_ids = _solid_ids
+		job.texture_faces = _texture_faces
 		job.cx = coord.x
 		job.cz = coord.y
 		job.deltas = voxel_world.get_deltas_for_column(coord.x, coord.y)
@@ -216,6 +246,7 @@ func _build_mesh(mesh_data: Dictionary) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var vertices: PackedVector3Array = mesh_data["vertices"]
 	var indices: PackedInt32Array = mesh_data["indices"]
+	var uvs: PackedVector2Array = mesh_data.get("uvs", PackedVector2Array())
 	if vertices.size() == 0 or indices.size() == 0:
 		return mesh
 	var arrays: Array = []
@@ -223,6 +254,8 @@ func _build_mesh(mesh_data: Dictionary) -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = mesh_data["normals"]
 	arrays[Mesh.ARRAY_COLOR] = mesh_data["colors"]
+	if uvs.size() == vertices.size():
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -324,7 +357,7 @@ func load_column_now(cx: int, cz: int) -> bool:
 	var center: PackedByteArray = voxel_world.generator.extract_center(padded)
 	if not voxel_world.install_column(cx, cz, center):
 		return false
-	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids)
+	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids, _texture_faces)
 	_create_column_node(coord, mesh_data)
 	return true
 
@@ -336,7 +369,7 @@ func _rebuild_column(coord: Vector2i) -> void:
 	var deltas: Dictionary = voxel_world.get_deltas_for_column(coord.x, coord.y)
 	if not deltas.is_empty():
 		padded = voxel_world.generator.apply_deltas_to_padded(padded, coord.x, coord.y, deltas)
-	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids)
+	var mesh_data: Dictionary = ChunkMesher.build_mesh_data(padded, voxel_world.macro.height, _colors, 0, _solid_ids, _texture_faces)
 	var info: Dictionary = _loaded[coord]
 	var mesh_instance: MeshInstance3D = info["mesh_instance"]
 	mesh_instance.mesh = _build_mesh(mesh_data)

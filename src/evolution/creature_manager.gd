@@ -1,14 +1,21 @@
 class_name CreatureManager
 extends Node3D
 # Локальные существа около игрока, материализуемые из макро-популяций EvolutionEngine.
-# Визуал — простые меши (тело + голова) по признакам генома; симуляция не мутируется.
+# Визуал — модульные меши (тело, голова, лапы, хвост) с текстурами CREATURES/EQUIPMENT;
+# симуляция не мутируется.
 
 const ROLE_COLORS := {
 	"grazer": Color(0.52, 0.70, 0.34),
 	"scavenger": Color(0.50, 0.42, 0.62),
 	"predator": Color(0.74, 0.28, 0.20),
 }
+const ROLE_TEXTURES := {
+	"grazer": "res://assets/textures/EVOLAND_TEXTURES/CREATURES/deer_fur_01.png",
+	"scavenger": "res://assets/textures/EVOLAND_TEXTURES/CREATURES/bear_fur_01.png",
+	"predator": "res://assets/textures/EVOLAND_TEXTURES/CREATURES/wolf_fur_01.png",
+}
 const SAPIENT_ACCENT := Color(0.95, 0.80, 0.35)
+const SAPIENT_TEXTURE := "res://assets/textures/EVOLAND_TEXTURES/EQUIPMENT/gold_inlay_01.png"
 const FAR_CELL: Vector2i = Vector2i(-999999, -999999)
 
 var engine: EvolutionEngine = null
@@ -37,19 +44,28 @@ func setup(p_engine: EvolutionEngine, p_macro: MacroWorld, p_host: Node = null) 
 	_ensure_materials()
 
 
+func _make_material(texture_path: String, fallback_color: Color, roughness: float = 0.85) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = fallback_color
+	mat.roughness = roughness
+	mat.metallic = 0.0
+	if ResourceLoader.exists(texture_path):
+		var loaded: Resource = load(texture_path)
+		if loaded is Texture2D:
+			mat.albedo_texture = loaded as Texture2D
+			mat.albedo_color = Color(1.0, 1.0, 1.0)
+			mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	return mat
+
+
 func _ensure_materials() -> void:
 	for role in ROLE_COLORS.keys():
 		if _materials.has(role):
 			continue
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = ROLE_COLORS[role]
-		mat.roughness = 0.85
-		_materials[role] = mat
+		var texture_path: String = str(ROLE_TEXTURES.get(role, ""))
+		_materials[role] = _make_material(texture_path, ROLE_COLORS[role], 0.88)
 	if not _materials.has("sapient"):
-		var accent := StandardMaterial3D.new()
-		accent.albedo_color = SAPIENT_ACCENT
-		accent.roughness = 0.6
-		_materials["sapient"] = accent
+		_materials["sapient"] = _make_material(SAPIENT_TEXTURE, SAPIENT_ACCENT, 0.55)
 
 
 func set_target_position(pos: Vector3) -> void:
@@ -76,6 +92,18 @@ func refresh_now() -> void:
 	_rebuild(cell)
 
 
+func _make_part(parent: Node3D, part_size: Vector3, pos: Vector3, mat: Material, part_name: String) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.name = part_name
+	var box := BoxMesh.new()
+	box.size = part_size
+	part.mesh = box
+	part.material_override = mat
+	part.position = pos
+	parent.add_child(part)
+	return part
+
+
 func _rebuild(cell: Vector2i) -> void:
 	_clear_creatures()
 	_target_cell = cell
@@ -93,27 +121,32 @@ func _rebuild(cell: Vector2i) -> void:
 		var genome: Dictionary = info.get("genome", {})
 		var derived: Dictionary = info.get("derived", {})
 		var size_norm: float = Genome.normalized(&"size", float(genome.get(&"size", 5.0)))
-		var scale_factor: float = 0.55 + size_norm * 0.85
-		var body_h: float = 0.55 * scale_factor
-		var y: float = _ground_y(wx, wz) + body_h
+		var s: float = 0.55 + size_norm * 0.85
+		var ground_y: float = _ground_y(wx, wz)
 		var role: String = str(info.get("role", "grazer"))
 		var mat: Material = _materials.get(role, _materials.get("grazer"))
 		var root := Node3D.new()
 		root.name = "Creature_%s_%d" % [str(info.get("species_id", "sp")), i]
-		root.position = Vector3(wx, y, wz)
-		var body := MeshInstance3D.new()
-		var body_mesh := BoxMesh.new()
-		body_mesh.size = Vector3(0.62 * scale_factor, body_h, 1.05 * scale_factor)
-		body.mesh = body_mesh
-		body.material_override = mat
-		root.add_child(body)
-		var head := MeshInstance3D.new()
-		var head_mesh := BoxMesh.new()
-		head_mesh.size = Vector3(0.44 * scale_factor, 0.42 * body_h, 0.42 * scale_factor)
-		head.mesh = head_mesh
-		head.position = Vector3(0.0, 0.12 * body_h, 0.62 * scale_factor)
-		head.material_override = _materials["sapient"] if bool(info.get("sapient", false)) else mat
-		root.add_child(head)
+		root.position = Vector3(wx, ground_y, wz)
+		var leg_h: float = 0.30 * s
+		var body_h: float = 0.42 * s
+		var body_w: float = 0.50 * s
+		var body_len: float = 0.90 * s
+		for lx in [-1.0, 1.0]:
+			for lz in [-1.0, 1.0]:
+				_make_part(root, Vector3(0.14 * s, leg_h, 0.14 * s),
+					Vector3(lx * 0.16 * s, leg_h * 0.5, lz * 0.27 * s), mat, "Leg")
+		_make_part(root, Vector3(body_w, body_h, body_len),
+			Vector3(0.0, leg_h + body_h * 0.5, 0.0), mat, "Body")
+		var head_mat: Material = _materials["sapient"] if bool(info.get("sapient", false)) else mat
+		_make_part(root, Vector3(0.34 * s, 0.32 * s, 0.34 * s),
+			Vector3(0.0, leg_h + body_h * 0.95, body_len * 0.5 + 0.10 * s), head_mat, "Head")
+		var tail := _make_part(root, Vector3(0.10 * s, 0.10 * s, 0.36 * s),
+			Vector3(0.0, leg_h + body_h * 0.9, -body_len * 0.5 - 0.14 * s), mat, "Tail")
+		tail.rotation_degrees = Vector3(-25.0, 0.0, 0.0)
+		if bool(info.get("sapient", false)):
+			_make_part(root, Vector3(0.22 * s, 0.08 * s, 0.22 * s),
+				Vector3(0.0, leg_h + body_h * 1.14, body_len * 0.5 + 0.10 * s), _materials["sapient"], "Crown")
 		_host.add_child(root)
 		var mobility: float = float(derived.get("mobility", 5.0))
 		_creatures.append({
@@ -122,8 +155,7 @@ func _rebuild(cell: Vector2i) -> void:
 			"phase": float(i) * 1.7 + float(engine.month_index) * 0.31,
 			"radius": 1.0 + float(i % 3) * 0.55,
 			"speed": 0.18 + clampf(mobility, 0.5, 12.0) * 0.035,
-			"base": Vector3(wx, y, wz),
-			"half_height": body_h,
+			"base": Vector3(wx, ground_y, wz),
 		})
 
 
@@ -154,10 +186,13 @@ func tick(delta: float) -> void:
 		var radius: float = float(entry["radius"])
 		var wx: float = base.x + cos(phase) * radius
 		var wz: float = base.z + sin(phase) * radius
-		var y: float = _ground_y(wx, wz) + float(entry["half_height"])
+		var y: float = _ground_y(wx, wz)
 		if is_instance_valid(node):
 			node.position = Vector3(wx, y, wz)
-			node.rotation.y = atan2(sin(phase) * radius, cos(phase) * radius) + PI * 0.5
+			var dx: float = -sin(phase) * radius
+			var dz: float = cos(phase) * radius
+			if absf(dx) + absf(dz) > 0.0001:
+				node.rotation.y = atan2(dx, dz)
 
 
 func get_creature_count() -> int:

@@ -31,6 +31,21 @@ func test_spawns_local_creatures(t) -> bool:
 	manager.free()
 	return true
 
+func test_creature_materials_use_textures(t) -> bool:
+	var macro := MacroWorld.new(2026)
+	var engine := EvolutionEngine.new(2026, macro)
+	var manager := CreatureManager.new()
+	manager.setup(engine, macro, null)
+	for role in ["grazer", "scavenger", "predator", "sapient"]:
+		var mat: StandardMaterial3D = manager._materials.get(role, null)
+		t.check(mat != null, "материал %s создан" % role)
+		if mat != null:
+			t.check(mat.albedo_texture != null, "материал %s использует текстуру" % role)
+	t.eq(ResourceLoader.exists("res://assets/textures/EVOLAND_TEXTURES/CREATURES/deer_fur_01.png"), true,
+		"текстура существа существует")
+	manager.free()
+	return true
+
 func test_empty_engine_is_safe(t) -> bool:
 	var macro := MacroWorld.new(2026)
 	var engine := EvolutionEngine.new(2026, macro, [], false)

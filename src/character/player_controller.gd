@@ -17,6 +17,12 @@ const REACH: float = 5.5
 const EYE_HEIGHT: float = 1.6
 const THIRD_PERSON_DISTANCE: float = 4.5
 const PITCH_LIMIT: float = 1.45
+# Кириллические keycode для раскладки RU (ц/ф/ы/в) — резерв, если
+# physical_keycode не пришёл или равен нулю.
+const RU_KEY_W: int = 0x446
+const RU_KEY_A: int = 0x444
+const RU_KEY_S: int = 0x44B
+const RU_KEY_D: int = 0x412
 
 var registry: BlockRegistry = null
 var voxel_world: VoxelWorld = null
@@ -165,13 +171,19 @@ func _toggle_mouse() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED if _mouse_captured else Input.MOUSE_MODE_VISIBLE)
 
 
+func _key_down(physical_key: Key, logical_key: Key, ru_keycode: int = 0) -> bool:
+	if Input.is_physical_key_pressed(physical_key) or Input.is_key_pressed(logical_key):
+		return true
+	return ru_keycode != 0 and Input.is_key_pressed(ru_keycode)
+
+
 func _physics_process(delta: float) -> void:
 	if ui_blocked:
 		return
 	if is_on_floor():
 		if velocity.y < 0.0:
 			velocity.y = 0.0
-		if Input.is_physical_key_pressed(KEY_SPACE):
+		if _key_down(KEY_SPACE, KEY_SPACE):
 			velocity.y = JUMP_VELOCITY
 	else:
 		velocity.y -= GRAVITY * delta
@@ -179,17 +191,17 @@ func _physics_process(delta: float) -> void:
 	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var move_dir := Vector3.ZERO
-	if Input.is_physical_key_pressed(KEY_W):
+	if _key_down(KEY_W, KEY_W, RU_KEY_W):
 		move_dir += forward
-	if Input.is_physical_key_pressed(KEY_S):
+	if _key_down(KEY_S, KEY_S, RU_KEY_S):
 		move_dir -= forward
-	if Input.is_physical_key_pressed(KEY_D):
+	if _key_down(KEY_D, KEY_D, RU_KEY_D):
 		move_dir += right
-	if Input.is_physical_key_pressed(KEY_A):
+	if _key_down(KEY_A, KEY_A, RU_KEY_A):
 		move_dir -= right
 	if move_dir.length_squared() > 0.0001:
 		move_dir = move_dir.normalized()
-	var speed: float = SPRINT_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED
+	var speed: float = SPRINT_SPEED if _key_down(KEY_SHIFT, KEY_SHIFT) else WALK_SPEED
 	velocity.x = move_dir.x * speed
 	velocity.z = move_dir.z * speed
 	move_and_slide()

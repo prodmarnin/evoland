@@ -1,0 +1,504 @@
+{
+  "atlas_size": [
+    512,
+    384
+  ],
+  "blocks": {
+    "bedrock": {
+      "bottom": [
+        "STONE/obsidian_01.png",
+        "STONE/obsidian_02.png",
+        "STONE/obsidian_03.png"
+      ],
+      "side": [
+        "STONE/obsidian_01.png",
+        "STONE/obsidian_02.png",
+        "STONE/obsidian_03.png"
+      ],
+      "top": [
+        "STONE/obsidian_01.png",
+        "STONE/obsidian_02.png",
+        "STONE/obsidian_03.png"
+      ]
+    },
+    "clay": {
+      "bottom": [
+        "TERRAIN/clay_01.png",
+        "TERRAIN/clay_02.png",
+        "TERRAIN/clay_03.png"
+      ],
+      "side": [
+        "TERRAIN/clay_01.png",
+        "TERRAIN/clay_02.png",
+        "TERRAIN/clay_03.png"
+      ],
+      "top": [
+        "TERRAIN/clay_01.png",
+        "TERRAIN/clay_02.png",
+        "TERRAIN/clay_03.png"
+      ]
+    },
+    "coal_ore": {
+      "bottom": [
+        "MINERALS/coal_ore_01.png",
+        "MINERALS/coal_ore_02.png"
+      ],
+      "side": [
+        "MINERALS/coal_ore_01.png",
+        "MINERALS/coal_ore_02.png"
+      ],
+      "top": [
+        "MINERALS/coal_ore_01.png",
+        "MINERALS/coal_ore_02.png"
+      ]
+    },
+    "dirt": {
+      "bottom": [
+        "TERRAIN/dirt_01.png",
+        "TERRAIN/dirt_02.png",
+        "TERRAIN/dirt_03.png"
+      ],
+      "side": [
+        "TERRAIN/dirt_01.png",
+        "TERRAIN/dirt_02.png",
+        "TERRAIN/dirt_03.png"
+      ],
+      "top": [
+        "TERRAIN/dirt_01.png",
+        "TERRAIN/dirt_02.png",
+        "TERRAIN/dirt_03.png"
+      ]
+    },
+    "grass": {
+      "bottom": [
+        "TERRAIN/dirt_01.png",
+        "TERRAIN/dirt_02.png",
+        "TERRAIN/dirt_03.png"
+      ],
+      "side": [
+        "TERRAIN/grass_side_01.png",
+        "TERRAIN/grass_side_02.png",
+        "TERRAIN/grass_side_03.png"
+      ],
+      "top": [
+        "TERRAIN/grass_top_01.png",
+        "TERRAIN/grass_top_02.png",
+        "TERRAIN/grass_top_03.png"
+      ]
+    },
+    "iron_ore": {
+      "bottom": [
+        "MINERALS/iron_ore_01.png",
+        "MINERALS/iron_ore_02.png"
+      ],
+      "side": [
+        "MINERALS/iron_ore_01.png",
+        "MINERALS/iron_ore_02.png"
+      ],
+      "top": [
+        "MINERALS/iron_ore_01.png",
+        "MINERALS/iron_ore_02.png"
+      ]
+    },
+    "leaves": {
+      "bottom": [
+        "VEGETATION/oak_leaves_01.png",
+        "VEGETATION/oak_leaves_02.png",
+        "VEGETATION/oak_leaves_03.png"
+      ],
+      "side": [
+        "VEGETATION/oak_leaves_01.png",
+        "VEGETATION/oak_leaves_02.png",
+        "VEGETATION/oak_leaves_03.png"
+      ],
+      "top": [
+        "VEGETATION/oak_leaves_01.png",
+        "VEGETATION/oak_leaves_02.png",
+        "VEGETATION/oak_leaves_03.png"
+      ]
+    },
+    "planks": {
+      "bottom": [
+        "WOOD/oak_planks_01.png",
+        "WOOD/oak_planks_02.png",
+        "WOOD/oak_planks_03.png"
+      ],
+      "side": [
+        "WOOD/oak_planks_01.png",
+        "WOOD/oak_planks_02.png",
+        "WOOD/oak_planks_03.png"
+      ],
+      "top": [
+        "WOOD/oak_planks_01.png",
+        "WOOD/oak_planks_02.png",
+        "WOOD/oak_planks_03.png"
+      ]
+    },
+    "sand": {
+      "bottom": [
+        "TERRAIN/sand_01.png",
+        "TERRAIN/sand_02.png",
+        "TERRAIN/sand_03.png"
+      ],
+      "side": [
+        "TERRAIN/sand_01.png",
+        "TERRAIN/sand_02.png",
+        "TERRAIN/sand_03.png"
+      ],
+      "top": [
+        "TERRAIN/sand_01.png",
+        "TERRAIN/sand_02.png",
+        "TERRAIN/sand_03.png"
+      ]
+    },
+    "snow": {
+      "bottom": [
+        "TERRAIN/snow_01.png",
+        "TERRAIN/snow_02.png",
+        "TERRAIN/snow_03.png"
+      ],
+      "side": [
+        "TERRAIN/snow_01.png",
+        "TERRAIN/snow_02.png",
+        "TERRAIN/snow_03.png"
+      ],
+      "top": [
+        "TERRAIN/snow_01.png",
+        "TERRAIN/snow_02.png",
+        "TERRAIN/snow_03.png"
+      ]
+    },
+    "stone": {
+      "bottom": [
+        "STONE/stone_01.png",
+        "STONE/stone_02.png",
+        "STONE/stone_03.png"
+      ],
+      "side": [
+        "STONE/stone_01.png",
+        "STONE/stone_02.png",
+        "STONE/stone_03.png"
+      ],
+      "top": [
+        "STONE/stone_01.png",
+        "STONE/stone_02.png",
+        "STONE/stone_03.png"
+      ]
+    },
+    "stone_bricks": {
+      "bottom": [
+        "ARCHITECTURE/medieval_castle_brick_01.png",
+        "ARCHITECTURE/medieval_castle_brick_02.png"
+      ],
+      "side": [
+        "ARCHITECTURE/medieval_castle_brick_01.png",
+        "ARCHITECTURE/medieval_castle_brick_02.png"
+      ],
+      "top": [
+        "ARCHITECTURE/medieval_castle_brick_01.png",
+        "ARCHITECTURE/medieval_castle_brick_02.png"
+      ]
+    },
+    "water": {
+      "bottom": [
+        "WATER/ocean_water_01.png",
+        "WATER/ocean_water_02.png",
+        "WATER/ocean_water_03.png"
+      ],
+      "side": [
+        "WATER/ocean_water_01.png",
+        "WATER/ocean_water_02.png",
+        "WATER/ocean_water_03.png"
+      ],
+      "top": [
+        "WATER/ocean_water_01.png",
+        "WATER/ocean_water_02.png",
+        "WATER/ocean_water_03.png"
+      ]
+    },
+    "wood": {
+      "bottom": [
+        "WOOD/oak_log_top_01.png",
+        "WOOD/oak_log_top_02.png"
+      ],
+      "side": [
+        "WOOD/oak_log_side_01.png",
+        "WOOD/oak_log_side_02.png",
+        "WOOD/oak_log_side_03.png"
+      ],
+      "top": [
+        "WOOD/oak_log_top_01.png",
+        "WOOD/oak_log_top_02.png"
+      ]
+    }
+  },
+  "texture": "res://assets/textures/EVOLAND_ATLAS.png",
+  "tile_size": 64,
+  "tiles": {
+    "ARCHITECTURE/medieval_castle_brick_01.png": [
+      0,
+      0,
+      64,
+      64
+    ],
+    "ARCHITECTURE/medieval_castle_brick_02.png": [
+      64,
+      0,
+      64,
+      64
+    ],
+    "MINERALS/coal_ore_01.png": [
+      128,
+      0,
+      64,
+      64
+    ],
+    "MINERALS/coal_ore_02.png": [
+      192,
+      0,
+      64,
+      64
+    ],
+    "MINERALS/iron_ore_01.png": [
+      256,
+      0,
+      64,
+      64
+    ],
+    "MINERALS/iron_ore_02.png": [
+      320,
+      0,
+      64,
+      64
+    ],
+    "STONE/obsidian_01.png": [
+      384,
+      0,
+      64,
+      64
+    ],
+    "STONE/obsidian_02.png": [
+      448,
+      0,
+      64,
+      64
+    ],
+    "STONE/obsidian_03.png": [
+      0,
+      64,
+      64,
+      64
+    ],
+    "STONE/stone_01.png": [
+      64,
+      64,
+      64,
+      64
+    ],
+    "STONE/stone_02.png": [
+      128,
+      64,
+      64,
+      64
+    ],
+    "STONE/stone_03.png": [
+      192,
+      64,
+      64,
+      64
+    ],
+    "TERRAIN/clay_01.png": [
+      256,
+      64,
+      64,
+      64
+    ],
+    "TERRAIN/clay_02.png": [
+      320,
+      64,
+      64,
+      64
+    ],
+    "TERRAIN/clay_03.png": [
+      384,
+      64,
+      64,
+      64
+    ],
+    "TERRAIN/dirt_01.png": [
+      448,
+      64,
+      64,
+      64
+    ],
+    "TERRAIN/dirt_02.png": [
+      0,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/dirt_03.png": [
+      64,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_side_01.png": [
+      128,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_side_02.png": [
+      192,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_side_03.png": [
+      256,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_top_01.png": [
+      320,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_top_02.png": [
+      384,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/grass_top_03.png": [
+      448,
+      128,
+      64,
+      64
+    ],
+    "TERRAIN/sand_01.png": [
+      0,
+      192,
+      64,
+      64
+    ],
+    "TERRAIN/sand_02.png": [
+      64,
+      192,
+      64,
+      64
+    ],
+    "TERRAIN/sand_03.png": [
+      128,
+      192,
+      64,
+      64
+    ],
+    "TERRAIN/snow_01.png": [
+      192,
+      192,
+      64,
+      64
+    ],
+    "TERRAIN/snow_02.png": [
+      256,
+      192,
+      64,
+      64
+    ],
+    "TERRAIN/snow_03.png": [
+      320,
+      192,
+      64,
+      64
+    ],
+    "VEGETATION/oak_leaves_01.png": [
+      384,
+      192,
+      64,
+      64
+    ],
+    "VEGETATION/oak_leaves_02.png": [
+      448,
+      192,
+      64,
+      64
+    ],
+    "VEGETATION/oak_leaves_03.png": [
+      0,
+      256,
+      64,
+      64
+    ],
+    "WATER/ocean_water_01.png": [
+      64,
+      256,
+      64,
+      64
+    ],
+    "WATER/ocean_water_02.png": [
+      128,
+      256,
+      64,
+      64
+    ],
+    "WATER/ocean_water_03.png": [
+      192,
+      256,
+      64,
+      64
+    ],
+    "WOOD/oak_log_side_01.png": [
+      256,
+      256,
+      64,
+      64
+    ],
+    "WOOD/oak_log_side_02.png": [
+      320,
+      256,
+      64,
+      64
+    ],
+    "WOOD/oak_log_side_03.png": [
+      384,
+      256,
+      64,
+      64
+    ],
+    "WOOD/oak_log_top_01.png": [
+      448,
+      256,
+      64,
+      64
+    ],
+    "WOOD/oak_log_top_02.png": [
+      0,
+      320,
+      64,
+      64
+    ],
+    "WOOD/oak_planks_01.png": [
+      64,
+      320,
+      64,
+      64
+    ],
+    "WOOD/oak_planks_02.png": [
+      128,
+      320,
+      64,
+      64
+    ],
+    "WOOD/oak_planks_03.png": [
+      192,
+      320,
+      64,
+      64
+    ]
+  },
+  "version": 1
+}
