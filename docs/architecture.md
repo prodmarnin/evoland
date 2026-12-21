@@ -59,4 +59,14 @@ M3: `TechnologyRegistry` (JSON-DAG из 7 технологий), `EconomyEngine`
 интеграция в `GameRoot`/`GameHud`/`PlayerController` (G — панель государства,
 блокировка ввода, уведомления о событиях цивилизации).
 
+- **Визуал:** `ChunkMesher` строит UV-развёртку по атласу `EVOLAND_ATLAS.png`
+  (`BlockTextures`: 44 тайла, верх/бок/низ, 2–3 варианта на блок, alpha-cutout
+  листвы); `ChunkStreamer` использует текстурный `StandardMaterial3D`
+  (nearest-фильтр, fallback на vertex color); `CreatureManager` — модульные меши
+  существ с текстурами `CREATURES`/`EQUIPMENT`; `GameRoot` — процедурное небо,
+  туман, glow и погодная облачность. Коллизия чанков строится с лицевой
+  обмоткой Godot (`collision_faces` разворачивает треугольники), поэтому
+  персонаж устойчиво стоит на террейне; ввод WASD поддерживает RU/EN раскладки
+  и проверяется `tools/player_smoke.gd` в CI.
+
 Следующие этапы: M4 (god mode, переключение режимов, полировка).

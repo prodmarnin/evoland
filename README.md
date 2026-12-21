@@ -21,7 +21,7 @@ godot --path . -- --seed=777    # другой seed мира
 
 Управление:
 
-- `WASD` — движение, `Space` — прыжок, `Shift` — бег, мышь — обзор
+- `WASD` — движение (работает в RU/EN раскладке), `Space` — прыжок, `Shift` — бег, мышь — обзор
 - `V` — переключить первое/третье лицо
 - `ЛКМ` — сломать блок, `ПКМ` — поставить выбранный блок из хотбара
 - `1–9` — выбрать слот, `C` — скрафтить первый доступный рецепт (wood → planks, 4 stone → stone_bricks)
@@ -38,6 +38,21 @@ godot --path . -- --seed=777    # другой seed мира
 работы), торговли/войны/мира с соседом, найма и шага армии. Действия игрока и
 AI идут через единое состояние `CivilizationEngine`; материализованные поселения
 (дома из досок, древесины и каменного кирпича) сохраняются в дельтах мира.
+
+## Графика и текстуры
+
+- Блоки рисуются текстурным атласом `assets/textures/EVOLAND_ATLAS.png` (44 тайла
+  64×64 из библиотеки `assets/textures/EVOLAND_TEXTURES/`, `BlockTextures`,
+  привязки блоков — в `assets/textures/EVOLAND_ATLAS.json`): трава (верх/бок/низ),
+  камень, земля, песок, вода, древесина, листва, руды, глина, снег, бедрок, доски,
+  каменный кирпич; у большинства блоков 2–3 детерминированных варианта текстуры,
+  у листвы — alpha-cutout. Атлас собирается детерминированно:
+  `python3 tools/build_texture_atlas.py`.
+- Существа (`CreatureManager`) — модульные меши (тело, голова, лапы, хвост, корона
+  у разумных) с текстурами `CREATURES/*` и `EQUIPMENT/gold_inlay`.
+- Окружение: процедурное небо (`ProceduralSkyMaterial`), солнце с тенями, туман,
+  лёгкий glow, плавная смена дня/ночи и погоды (облачность/дождь/снег).
+- При отсутствии атласа/текстур игра безопасно откатывается на vertex color.
 
 HUD показывает время/сезон, погоду и температуру клетки, число живых видов
 (включая разумные), суммарную популяцию, месяц эволюции, число существ рядом,
@@ -81,6 +96,12 @@ godot --headless --path . --script res://tools/evolution_benchmark.gd -- --years
 
 # Эталонная проверка M3 (seed 2026/42, 60 лет, налог/закон/технология)
 godot --headless --path . --script res://tools/m3_reference.gd
+
+# Player smoke (пол, WASD, RU-раскладка)
+godot --headless --path . --fixed-fps 60 --script res://tools/player_smoke.gd
+
+# Пересобрать атлас текстур блоков (детерминированно)
+python3 tools/build_texture_atlas.py
 ```
 
 Ожидаемый результат тестов: строка `Results: N passed, 0 failed` и код возврата 0.
@@ -92,7 +113,7 @@ src/core/        контракты, RNG, state hash, общие типы
 src/simulation/  часы, календарь, CommandBus, EventBus, SimulationRunner, TimeOfDay
 src/data/        реестры блоков и рецептов (JSON)
 src/world/       макро-мир (высота/климат/биомы/реки/ресурсы), сезоны и погода (M2)
-src/voxel/       чанки, мешер, VoxelWorld с дельтами, асинхронный ChunkStreamer (M1)
+src/voxel/       чанки, мешер (UV + текстуры), BlockTextures, VoxelWorld, ChunkStreamer (M1/M2)
 src/evolution/   геном, шаблоны видов, EvolutionEngine, локальные существа (M2)
 src/civilization/ CivilizationEngine (поселения/государства), SettlementMaterializer (M3)
 src/economy/     EconomyEngine: биомные доходы, производство, налоги, рост (M3)
@@ -105,9 +126,10 @@ src/ui/          HUD, StatePanel (сводка, карта, ledger, tech tree)(M
 src/presentation/ камера, ввод, рендер, звук, VFX (M1+)
 src/modes/       Character / State / God контроллеры (M4)
 src/app/         composition root, bootstrap, debug overlay
+assets/          EVOLAND_TEXTURES (787 PNG) и EVOLAND_ATLAS.png/json
 data/            JSON-определения контента
 tests/           headless-тесты (unit, integration, determinism, performance)
-tools/           валидатор данных, CI, seed-sweep, бенчмарк эволюции
+tools/           валидатор данных, CI, seed-sweep, бенчмарки, player_smoke, атлас текстур
 docs/            технический проект, ADR, архитектура, план MVP
 ```
 
