@@ -1,0 +1,33 @@
+{
+  "kind": "species_template",
+  "version": 1,
+  "definitions": [
+    {
+      "id": "grazer",
+      "name": "Луговой пастбищник",
+      "role": "grazer",
+      "genome": {
+        "size": 5.0, "speed": 6.0, "armor": 3.0, "endurance": 6.0, "agility": 6.0,
+        "senses": 5.0, "camouflage": 5.0, "sociability": 7.0, "fecundity": 7.0, "intellect": 5.0
+      }
+    },
+    {
+      "id": "scavenger",
+      "name": "Сумрачный падальщик",
+      "role": "scavenger",
+      "genome": {
+        "size": 4.0, "speed": 6.0, "armor": 2.0, "endurance": 6.0, "agility": 6.0,
+        "senses": 6.0, "camouflage": 6.0, "sociability": 4.0, "fecundity": 6.0, "intellect": 4.0
+      }
+    },
+    {
+      "id": "predator",
+      "name": "Когтистый охотник",
+      "role": "predator",
+      "genome": {
+        "size": 6.0, "speed": 8.0, "armor": 4.0, "endurance": 7.0, "agility": 8.0,
+        "senses": 8.0, "camouflage": 7.0, "sociability": 3.0, "fecundity": 4.0, "intellect": 4.0
+      }
+    }
+  ]
+}
