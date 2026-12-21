@@ -1,13 +1,13 @@
 class_name SaveManager
 extends RefCounted
 # Сохранение/загрузка мира EVOLAND (JSON + атомарная запись + .bak + версии).
-# Снимок — plain data: метаданные мира, дельты блоков, игрок, инвентарь, часы.
+# Снимок — plain data: метаданные мира, дельты блоков, игрок, инвентарь, часы, эволюция.
 
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 
 
 static func build_state(world: VoxelWorld, player: Dictionary, inventory: Inventory,
-		clock: SimulationClock) -> Dictionary:
+		clock: SimulationClock, evolution: EvolutionEngine = null) -> Dictionary:
 	var pos_value: Variant = player.get("position", Vector3.ZERO)
 	var position: Vector3 = pos_value if pos_value is Vector3 else Vector3.ZERO
 	return {
@@ -22,13 +22,14 @@ static func build_state(world: VoxelWorld, player: Dictionary, inventory: Invent
 		},
 		"inventory": inventory.serialize(),
 		"deltas": world.serialize_deltas(),
+		"evolution": evolution.serialize_state() if evolution != null else {"needs_init": true},
 	}
 
 
 static func validate_save(data: Dictionary) -> bool:
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
-	for key in ["version", "world", "clock", "player", "inventory", "deltas"]:
+	for key in ["version", "world", "clock", "player", "inventory", "deltas", "evolution"]:
 		if not data.has(key):
 			return false
 	var version_value: Variant = _parse_int(data["version"])
@@ -97,6 +98,17 @@ static func validate_save(data: Dictionary) -> bool:
 			return false
 		if str(block_name).strip_edges() == "":
 			return false
+
+	var evolution_value: Variant = data["evolution"]
+	if typeof(evolution_value) != TYPE_DICTIONARY:
+		return false
+	var evolution: Dictionary = evolution_value
+	if evolution.has("needs_init"):
+		if typeof(evolution["needs_init"]) != TYPE_BOOL or not evolution["needs_init"]:
+			return false
+		return true
+	if not EvolutionEngine.validate_state(evolution):
+		return false
 	return true
 
 
@@ -160,14 +172,18 @@ static func load_save(path: String) -> Dictionary:
 			if migrated == null:
 				continue
 			data = migrated
-		data["version"] = int(version) if version == SAVE_VERSION else int(data.get("version", SAVE_VERSION))
+			version = int(data.get("version", SAVE_VERSION))
+		data["version"] = version
 		if validate_save(data):
 			return data
 	return {}
 
 
 static func _migrate(data: Dictionary, from_version: int) -> Variant:
-	# В версии 1 миграций нет; функция оставлена точкой расширения.
+	if from_version == 1:
+		data["evolution"] = {"needs_init": true}
+		data["version"] = 2
+		return data
 	if from_version == SAVE_VERSION:
 		return data
 	return null

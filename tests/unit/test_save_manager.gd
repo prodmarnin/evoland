@@ -75,6 +75,72 @@ func test_invalid_or_corrupt_returns_empty(t) -> bool:
 	_cleanup()
 	return true
 
+func test_evolution_state_roundtrip(t) -> bool:
+	_cleanup()
+	var registry := BlockRegistry.new()
+	registry.load_from_dir("res://data/blocks")
+	var macro := MacroWorld.new(2026)
+	var world := VoxelWorld.new(macro, registry)
+	var evolution := EvolutionEngine.new(2026, macro)
+	for i in range(6):
+		evolution.tick_month()
+	var inv := Inventory.new()
+	inv.add_item(&"wood", 5)
+	var clock := SimulationClock.new()
+	clock.advance_days(2)
+	var player := {"position": Vector3(1, 2, 3), "yaw": 0.1, "pitch": 0.0, "third_person": false}
+	var data := SaveManager.build_state(world, player, inv, clock, evolution)
+	t.eq(SaveManager.validate_save(data), true, "снимок с эволюцией валиден")
+	t.eq(data["evolution"].has("species"), true, "evolution содержит виды")
+	t.eq(SaveManager.save_atomic(BASE, data), OK, "сохранение с эволюцией")
+	var loaded := SaveManager.load_save(BASE)
+	t.eq(loaded.is_empty(), false, "загрузка с эволюцией")
+	t.eq(int(loaded["version"]), 2, "версия 2")
+	t.eq(EvolutionEngine.validate_state(loaded["evolution"]), true, "evolution после JSON валиден")
+	var restored := EvolutionEngine.new(2026, MacroWorld.new(2026), [], false)
+	t.eq(restored.deserialize_state(loaded["evolution"]), true, "evolution deserialize после JSON")
+	t.eq(restored.state_hash(), evolution.state_hash(), "hash эволюции совпал после roundtrip")
+	_cleanup()
+	return true
+
+func test_migration_v1_to_v2(t) -> bool:
+	_cleanup()
+	var registry := BlockRegistry.new()
+	registry.load_from_dir("res://data/blocks")
+	var macro := MacroWorld.new(2026)
+	var world := VoxelWorld.new(macro, registry)
+	var inv := Inventory.new()
+	inv.add_item(&"stone", 4)
+	var clock := SimulationClock.new()
+	var player := {"position": Vector3(5, 6, 7), "yaw": 0.0, "pitch": 0.0, "third_person": false}
+	var v1 := SaveManager.build_state(world, player, inv, clock)
+	v1.erase("evolution")
+	v1["version"] = 1
+	var f := FileAccess.open(BASE, FileAccess.WRITE)
+	f.store_string(JSON.stringify(v1))
+	f.close()
+	var loaded := SaveManager.load_save(BASE)
+	t.eq(loaded.is_empty(), false, "v1-сохранение загружено")
+	t.eq(int(loaded["version"]), 2, "миграция подняла версию до 2")
+	t.eq(loaded.has("evolution"), true, "добавлено поле evolution")
+	t.eq(loaded["evolution"].get("needs_init", false), true, "маркер needs_init для v1")
+	t.eq(loaded["inventory"]["slots"][0]["count"], 4, "старые поля сохранены")
+	_cleanup()
+	return true
+
+func test_invalid_evolution_rejected(t) -> bool:
+	var registry := BlockRegistry.new()
+	registry.load_from_dir("res://data/blocks")
+	var macro := MacroWorld.new(2026)
+	var world := VoxelWorld.new(macro, registry)
+	var inv := Inventory.new()
+	var clock := SimulationClock.new()
+	var player := {"position": Vector3(1, 2, 3), "yaw": 0.0, "pitch": 0.0, "third_person": false}
+	var data := SaveManager.build_state(world, player, inv, clock)
+	data["evolution"] = {"broken": true}
+	t.eq(SaveManager.validate_save(data), false, "битый evolution отклонён")
+	return true
+
 func test_validate_values(t) -> bool:
 	var registry := BlockRegistry.new()
 	registry.load_from_dir("res://data/blocks")
