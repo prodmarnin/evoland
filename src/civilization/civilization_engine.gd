@@ -18,6 +18,16 @@ const STARTING_HOUSING: int = 60
 const HOUSING_PER_HOUSE: int = 15
 const EXTRA_SETTLEMENT_DELAY: int = 24
 const MAX_EVENTS: int = 128
+const TRADE_RELATION_MIN: int = 10
+const TRADE_INCOME: float = 2.0
+const TRADE_FOOD_BONUS: float = 0.5
+const TRADE_WOOD_BONUS: float = 0.5
+const ARMY_UPKEEP_PER_SOLDIER: float = 0.05
+const RECRUIT_COST_PER_SOLDIER: float = 2.0
+const MAX_ARMY: int = 500
+const WAR_RELATION_BREAK: int = -60
+const WAR_VICTORY_SCORE: int = 60
+const PEACE_TRIBUTE_RATE: float = 0.2
 
 var world_seed: int = 1
 var macro: MacroWorld = null
@@ -119,6 +129,25 @@ func _new_state(id: StringName, name: String, species_id: StringName,
 	}
 
 
+func _initial_relation_value(first: StringName, second: StringName) -> int:
+	var a_num: int = int(str(first).substr(6)) if str(first).begins_with("state_") else 1
+	var b_num: int = int(str(second).substr(6)) if str(second).begins_with("state_") else 2
+	var lo: int = mini(a_num, b_num)
+	var hi: int = maxi(a_num, b_num)
+	var h: int = abs(world_seed * 31 + lo * 17 + hi * 29)
+	return 12 + (h % 12)
+
+
+func _init_relations(new_state_id: StringName) -> void:
+	var state: Dictionary = states[new_state_id]
+	for other_id in state_order:
+		if other_id == new_state_id:
+			continue
+		var value: int = _initial_relation_value(new_state_id, other_id)
+		state["relations"][other_id] = value
+		states[other_id]["relations"][new_state_id] = value
+
+
 func _next_available_research(state: Dictionary) -> StringName:
 	if tech == null:
 		return &""
@@ -213,6 +242,7 @@ func sync_with_evolution(sapient_snapshot: Array) -> void:
 		state["current_research"] = _next_available_research(state)
 		states[state_id] = state
 		state_order.append(state_id)
+		_init_relations(state_id)
 		founded_state_count += 1
 		var settlement := _new_settlement(settlement_id, settlement_name, species_id, state_id,
 			cell, STARTING_POP, STARTING_HOUSING, 4, 2, 1)
@@ -272,6 +302,7 @@ func tick_month(sapient_snapshot: Array) -> void:
 		_tick_settlement(settlement)
 	for sid in state_order:
 		_tick_state(states[sid])
+	_tick_diplomacy_and_war()
 
 
 func _tick_settlement(settlement: Dictionary) -> void:
@@ -401,10 +432,10 @@ func _tick_state(state: Dictionary) -> void:
 	state["treasury"] = _r2(float(state["treasury"]) + income)
 	var ledger: Dictionary = state["ledger"]
 	ledger["tax_income"] = income
-	ledger["trade_income"] = _r2(float(ledger.get("trade_income", 0.0)))
-	ledger["army_upkeep"] = _r2(float(ledger.get("army_upkeep", 0.0)))
-	ledger["building"] = _r2(float(ledger.get("building", 0.0)))
-	ledger["net"] = _r2(income + float(ledger["trade_income"]) - float(ledger["army_upkeep"]) - float(ledger["building"]))
+	ledger["trade_income"] = 0.0
+	ledger["army_upkeep"] = 0.0
+	ledger["building"] = 0.0
+	ledger["net"] = income
 
 
 func get_state_ids() -> Array[StringName]:
@@ -455,7 +486,21 @@ func toggle_law(state_id: StringName, law_id: StringName) -> bool:
 		return false
 	var state: Dictionary = states[state_id]
 	var laws: Dictionary = state["laws"]
-	var enabled: bool = not bool(laws.get(str(key), false))
+	var current: bool = bool(laws.get(str(key), false))
+	return set_law(state_id, key, not current)
+
+
+func set_law(state_id: StringName, law_id: StringName, enabled: bool) -> bool:
+	if not states.has(state_id):
+		return false
+	var key := StringName(str(law_id))
+	if not LAWS.has(key):
+		return false
+	var state: Dictionary = states[state_id]
+	var laws: Dictionary = state["laws"]
+	var current: bool = bool(laws.get(str(key), false))
+	if current == enabled:
+		return true
 	laws[str(key)] = enabled
 	_add_event({"month": month_index, "type": "law_changed",
 		"state": str(state_id), "law": str(key), "enabled": enabled})
@@ -477,6 +522,345 @@ func set_research(state_id: StringName, tech_id: StringName) -> bool:
 		return false
 	state["current_research"] = key
 	return true
+
+
+func state_view(state_id: StringName) -> Dictionary:
+	if not states.has(state_id):
+		return {}
+	var state: Dictionary = states[state_id]
+	var population_total: int = 0
+	var food_stock: float = 0.0
+	for settlement in settlements:
+		if settlement["state_id"] == state_id:
+			population_total += int(settlement["population"])
+			food_stock += float(settlement["stockpile"]["food"])
+	var capital: Dictionary = _find_settlement_by_id(state["capital_settlement"])
+	var available: Array[StringName] = []
+	if tech != null:
+		for tid in tech.ids():
+			if (state["tech_unlocked"] as Array).has(tid):
+				continue
+			if tech.is_available(tid, state["tech_unlocked"]):
+				available.append(tid)
+	var tech_effects: Dictionary = tech.effects_for(state["tech_unlocked"]) if tech != null else {}
+	var army_mult: float = float(tech_effects.get("army_mult", 1.0))
+	var capital_cell := Vector2i(-1, -1)
+	if not capital.is_empty():
+		capital_cell = capital["cell"]
+	return {
+		"id": state["id"],
+		"name": state["name"],
+		"treasury": float(state["treasury"]),
+		"tax_rate": float(state["tax_rate"]),
+		"laws": (state["laws"] as Dictionary).duplicate(true),
+		"tech_unlocked": (state["tech_unlocked"] as Array).duplicate(),
+		"current_research": state["current_research"],
+		"available_techs": available,
+		"relations": (state["relations"] as Dictionary).duplicate(true),
+		"trade_partners": (state["trade_partners"] as Array).duplicate(),
+		"wars": (state["wars"] as Array).duplicate(),
+		"army": int(state["army"]),
+		"army_mult": army_mult,
+		"army_strength": float(int(state["army"])) * army_mult,
+		"army_cell": state["army_cell"],
+		"stability": float(state["stability"]),
+		"population_total": population_total,
+		"food_stock": _r2(food_stock),
+		"capital_cell": capital_cell,
+		"war_score": (state["war_score"] as Dictionary).duplicate(true),
+		"ai_controlled": bool(state["ai_controlled"]),
+		"ledger": (state["ledger"] as Dictionary).duplicate(true),
+		"research_points": float(state["research_points"]),
+	}
+
+
+func propose_trade(from_id: StringName, to_id: StringName) -> bool:
+	if not states.has(from_id) or not states.has(to_id) or from_id == to_id:
+		return false
+	var from_state: Dictionary = states[from_id]
+	var to_state: Dictionary = states[to_id]
+	if (from_state["wars"] as Array).has(to_id) or (to_state["wars"] as Array).has(from_id):
+		return false
+	if (from_state["trade_partners"] as Array).has(to_id):
+		return false
+	var relation: int = int(to_state["relations"].get(from_id, 0))
+	if relation < TRADE_RELATION_MIN:
+		return false
+	(from_state["trade_partners"] as Array).append(to_id)
+	(to_state["trade_partners"] as Array).append(from_id)
+	_change_relation(from_id, to_id, 5)
+	_add_event({"month": month_index, "type": "trade_agreement",
+		"state": str(from_id), "partner": str(to_id)})
+	return true
+
+
+func declare_war(from_id: StringName, to_id: StringName) -> bool:
+	if not states.has(from_id) or not states.has(to_id) or from_id == to_id:
+		return false
+	var from_state: Dictionary = states[from_id]
+	var to_state: Dictionary = states[to_id]
+	if (from_state["wars"] as Array).has(to_id) or (to_state["wars"] as Array).has(from_id):
+		return false
+	(from_state["trade_partners"] as Array).erase(to_id)
+	(to_state["trade_partners"] as Array).erase(from_id)
+	_set_relation_pair(from_id, to_id, WAR_RELATION_BREAK)
+	(from_state["wars"] as Array).append(to_id)
+	(to_state["wars"] as Array).append(from_id)
+	from_state["war_score"][to_id] = 0
+	to_state["war_score"][from_id] = 0
+	_add_event({"month": month_index, "type": "war_declared",
+		"attacker": str(from_id), "defender": str(to_id)})
+	return true
+
+
+func propose_peace(from_id: StringName, to_id: StringName) -> bool:
+	if not states.has(from_id) or not states.has(to_id) or from_id == to_id:
+		return false
+	var from_state: Dictionary = states[from_id]
+	var to_state: Dictionary = states[to_id]
+	if not (from_state["wars"] as Array).has(to_id):
+		return false
+	var to_score: int = int(to_state["war_score"].get(from_id, 0))
+	var tribute: float = 0.0
+	var winner: StringName = from_id
+	if to_score >= 30:
+		tribute = _r2(float(from_state["treasury"]) * PEACE_TRIBUTE_RATE)
+		if tribute < 1.0:
+			return false
+		from_state["treasury"] = _r2(float(from_state["treasury"]) - tribute)
+		to_state["treasury"] = _r2(float(to_state["treasury"]) + tribute)
+		winner = to_id
+	_end_war(from_id, to_id, winner, tribute)
+	return true
+
+
+func recruit_army(state_id: StringName, amount: int) -> bool:
+	if not states.has(state_id) or amount <= 0:
+		return false
+	var state: Dictionary = states[state_id]
+	if int(state["army"]) + amount > MAX_ARMY:
+		return false
+	var cost: float = _r2(float(amount) * RECRUIT_COST_PER_SOLDIER)
+	if float(state["treasury"]) < cost:
+		return false
+	state["treasury"] = _r2(float(state["treasury"]) - cost)
+	state["army"] = int(state["army"]) + amount
+	return true
+
+
+func move_army(state_id: StringName, target_cell: Vector2i) -> bool:
+	if not states.has(state_id):
+		return false
+	var state: Dictionary = states[state_id]
+	var current: Vector2i = state["army_cell"]
+	if target_cell == current:
+		return false
+	if not macro.in_bounds_cell(target_cell):
+		return false
+	if abs(target_cell.x - current.x) + abs(target_cell.y - current.y) != 1:
+		return false
+	if macro.biome_id[macro.cell_index(target_cell)] == MacroWorld.OCEAN:
+		return false
+	state["army_cell"] = target_cell
+	return true
+
+
+func army_step_toward(state_id: StringName, target_cell: Vector2i) -> bool:
+	if not states.has(state_id):
+		return false
+	if not macro.in_bounds_cell(target_cell):
+		return false
+	var current: Vector2i = states[state_id]["army_cell"]
+	if current == target_cell:
+		return false
+	var dx: int = int(signf(float(target_cell.x - current.x)))
+	var dz: int = int(signf(float(target_cell.y - current.y)))
+	var candidates: Array[Vector2i] = []
+	if abs(target_cell.x - current.x) >= abs(target_cell.y - current.y):
+		if dx != 0:
+			candidates.append(current + Vector2i(dx, 0))
+		if dz != 0:
+			candidates.append(current + Vector2i(0, dz))
+	else:
+		if dz != 0:
+			candidates.append(current + Vector2i(0, dz))
+		if dx != 0:
+			candidates.append(current + Vector2i(dx, 0))
+	for candidate in candidates:
+		if move_army(state_id, candidate):
+			return true
+	return false
+
+
+func apply_action(state_id: StringName, action: Dictionary) -> bool:
+	if not states.has(state_id) or typeof(action) != TYPE_DICTIONARY:
+		return false
+	if action.has("state") and StringName(str(action["state"])) != state_id:
+		return false
+	match str(action.get("type", "")):
+		"set_tax":
+			return set_tax_rate(state_id, float(action.get("rate", -1.0)))
+		"set_law":
+			return set_law(state_id, StringName(str(action.get("law", ""))),
+				bool(action.get("value", true)))
+		"toggle_law":
+			return toggle_law(state_id, StringName(str(action.get("law", ""))))
+		"set_research":
+			return set_research(state_id, StringName(str(action.get("tech", ""))))
+		"propose_trade":
+			return propose_trade(state_id, StringName(str(action.get("target", ""))))
+		"declare_war":
+			return declare_war(state_id, StringName(str(action.get("target", ""))))
+		"propose_peace":
+			return propose_peace(state_id, StringName(str(action.get("target", ""))))
+		"recruit_army":
+			return recruit_army(state_id, int(action.get("amount", 0)))
+		"move_army":
+			var raw_cell: Variant = action.get("cell", null)
+			if typeof(raw_cell) == TYPE_ARRAY and (raw_cell as Array).size() == 2:
+				return move_army(state_id, Vector2i(int(raw_cell[0]), int(raw_cell[1])))
+			return false
+		"army_step":
+			var raw_toward: Variant = action.get("toward", null)
+			if typeof(raw_toward) == TYPE_ARRAY and (raw_toward as Array).size() == 2:
+				return army_step_toward(state_id, Vector2i(int(raw_toward[0]), int(raw_toward[1])))
+			return false
+		_:
+			return false
+
+
+func _find_settlement_by_id(settlement_id: StringName) -> Dictionary:
+	for settlement in settlements:
+		if settlement["id"] == settlement_id:
+			return settlement
+	return {}
+
+
+func _set_relation_pair(first: StringName, second: StringName, value: int) -> void:
+	var clamped: int = clampi(value, -100, 100)
+	states[first]["relations"][second] = clamped
+	states[second]["relations"][first] = clamped
+
+
+func _change_relation(first: StringName, second: StringName, delta: int) -> void:
+	var a: int = clampi(int(states[first]["relations"].get(second, 0)) + delta, -100, 100)
+	var b: int = clampi(int(states[second]["relations"].get(first, 0)) + delta, -100, 100)
+	states[first]["relations"][second] = a
+	states[second]["relations"][first] = b
+
+
+func _tick_diplomacy_and_war() -> void:
+	for sid in state_order:
+		var state: Dictionary = states[sid]
+		var trade_income: float = 0.0
+		for raw_partner in (state["trade_partners"] as Array).duplicate():
+			var partner_id := StringName(str(raw_partner))
+			if not states.has(partner_id):
+				continue
+			if (state["wars"] as Array).has(partner_id):
+				continue
+			trade_income += TRADE_INCOME
+			var capital: Dictionary = _find_settlement_by_id(state["capital_settlement"])
+			if not capital.is_empty():
+				capital["stockpile"]["food"] = _r2(float(capital["stockpile"]["food"]) + TRADE_FOOD_BONUS)
+				capital["stockpile"]["wood"] = _r2(float(capital["stockpile"]["wood"]) + TRADE_WOOD_BONUS)
+			if str(sid) < str(partner_id):
+				_change_relation(sid, partner_id, 1)
+		var upkeep: float = _r2(float(state["army"]) * ARMY_UPKEEP_PER_SOLDIER)
+		if float(state["treasury"]) >= upkeep:
+			state["treasury"] = _r2(float(state["treasury"]) - upkeep)
+		else:
+			state["treasury"] = 0.0
+			if int(state["army"]) > 0:
+				state["army"] = maxi(0, int(state["army"]) - maxi(1, int(state["army"]) / 10))
+		var ledger: Dictionary = state["ledger"]
+		ledger["trade_income"] = _r2(trade_income)
+		ledger["army_upkeep"] = upkeep
+		ledger["net"] = _r2(float(ledger.get("tax_income", 0.0)) + float(ledger["trade_income"])
+			- float(ledger["army_upkeep"]) - float(ledger.get("building", 0.0)))
+
+	for sid in state_order:
+		var state_a: Dictionary = states[sid]
+		for raw_enemy in (state_a["wars"] as Array).duplicate():
+			var enemy_id := StringName(str(raw_enemy))
+			if not states.has(enemy_id) or str(sid) >= str(enemy_id):
+				continue
+			var state_b: Dictionary = states[enemy_id]
+			if not (state_b["wars"] as Array).has(sid):
+				continue
+			var cell_a: Vector2i = state_a["army_cell"]
+			var cell_b: Vector2i = state_b["army_cell"]
+			var distance: int = abs(cell_a.x - cell_b.x) + abs(cell_a.y - cell_b.y)
+			if distance <= 3:
+				_resolve_battle(state_a, state_b)
+
+
+func _resolve_battle(state_a: Dictionary, state_b: Dictionary) -> void:
+	var army_a: int = int(state_a["army"])
+	var army_b: int = int(state_b["army"])
+	if army_a <= 0 and army_b <= 0:
+		return
+	var rng := EvolRng.new(EvolRng.seed_from_parts([
+		world_seed, "battle", month_index, str(state_a["id"]), str(state_b["id"])]))
+	var roll_a: float = rng.next_float()
+	var roll_b: float = rng.next_float()
+	var tech_a: Dictionary = tech.effects_for(state_a["tech_unlocked"]) if tech != null else {}
+	var tech_b: Dictionary = tech.effects_for(state_b["tech_unlocked"]) if tech != null else {}
+	var mult_a: float = float(tech_a.get("army_mult", 1.0))
+	var mult_b: float = float(tech_b.get("army_mult", 1.0))
+	var strength_a: float = float(army_a) * mult_a * (0.8 + 0.4 * roll_a) * (0.8 + 0.2 * float(state_a["stability"]))
+	var strength_b: float = float(army_b) * mult_b * (0.8 + 0.4 * roll_b) * (0.8 + 0.2 * float(state_b["stability"]))
+	var total: float = strength_a + strength_b
+	if total <= 0.0:
+		return
+	var delta: int = int(round(clampf((strength_a - strength_b) / total * 20.0, -20.0, 20.0)))
+	if delta == 0:
+		delta = 1 if strength_a >= strength_b else -1
+	var loss_a: int = 0
+	var loss_b: int = 0
+	if army_a > 0:
+		loss_a = maxi(1, int(round(float(army_a) * (0.06 + 0.18 * (strength_b / total)))))
+	if army_b > 0:
+		loss_b = maxi(1, int(round(float(army_b) * (0.06 + 0.18 * (strength_a / total)))))
+	state_a["army"] = maxi(0, army_a - loss_a)
+	state_b["army"] = maxi(0, army_b - loss_b)
+	var id_a: StringName = state_a["id"]
+	var id_b: StringName = state_b["id"]
+	var prev: int = int(state_a["war_score"].get(id_b, 0))
+	var new_score: int = clampi(prev + delta, -100, 100)
+	state_a["war_score"][id_b] = new_score
+	state_b["war_score"][id_a] = -new_score
+	_add_event({"month": month_index, "type": "battle",
+		"attacker": str(id_a), "defender": str(id_b),
+		"loss_attacker": loss_a, "loss_defender": loss_b, "score": new_score})
+	if new_score >= WAR_VICTORY_SCORE:
+		_win_war(state_a, state_b)
+	elif new_score <= -WAR_VICTORY_SCORE:
+		_win_war(state_b, state_a)
+
+
+func _win_war(winner: Dictionary, loser: Dictionary) -> void:
+	var tribute: float = _r2(float(loser["treasury"]) * PEACE_TRIBUTE_RATE)
+	loser["treasury"] = _r2(float(loser["treasury"]) - tribute)
+	winner["treasury"] = _r2(float(winner["treasury"]) + tribute)
+	if int(loser["army"]) > 1:
+		loser["army"] = maxi(1, int(loser["army"]) - int(float(loser["army"]) * 0.25))
+	_end_war(winner["id"], loser["id"], winner["id"], tribute)
+
+
+func _end_war(first_id: StringName, second_id: StringName, winner_id: StringName, tribute: float) -> void:
+	if not states.has(first_id) or not states.has(second_id):
+		return
+	var first: Dictionary = states[first_id]
+	var second: Dictionary = states[second_id]
+	(first["wars"] as Array).erase(second_id)
+	(second["wars"] as Array).erase(first_id)
+	(first["war_score"] as Dictionary).erase(second_id)
+	(second["war_score"] as Dictionary).erase(first_id)
+	_set_relation_pair(first_id, second_id, TRADE_RELATION_MIN)
+	var loser_id: StringName = second_id if winner_id == first_id else first_id
+	_add_event({"month": month_index, "type": "peace_signed",
+		"winner": str(winner_id), "loser": str(loser_id), "tribute": _r2(tribute)})
 
 
 func set_player_state(state_id: StringName) -> bool:
