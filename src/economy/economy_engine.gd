@@ -63,7 +63,7 @@ static func monthly_production(population: int, biome: int, buildings: Dictionar
 	var workshops: int = maxi(int(buildings.get("workshops", 0)), 0)
 	var food_mult: float = _mult(tech_effects, "food_mult") * _mult(law_effects, "food_mult")
 	var prod_mult: float = _mult(tech_effects, "production_mult") * _mult(law_effects, "production_mult")
-	var farm_mult: float = 1.0 + 0.15 * float(farms)
+	var farm_mult: float = 1.0 + 0.25 * float(farms)
 	var workshop_mult: float = 1.0 + 0.20 * float(workshops)
 	var food: float = pop * float(yields["food"]) * food_mult * farm_mult
 	var wood: float = pop * float(yields["wood"]) * prod_mult
