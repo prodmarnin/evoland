@@ -1,13 +1,15 @@
 class_name SaveManager
 extends RefCounted
 # Сохранение/загрузка мира EVOLAND (JSON + атомарная запись + .bak + версии).
-# Снимок — plain data: метаданные мира, дельты блоков, игрок, инвентарь, часы, эволюция.
+# Снимок — plain data: метаданные мира, дельты блоков, игрок, инвентарь, часы,
+# эволюция и цивилизация.
 
-const SAVE_VERSION: int = 2
+const SAVE_VERSION: int = 3
 
 
 static func build_state(world: VoxelWorld, player: Dictionary, inventory: Inventory,
-		clock: SimulationClock, evolution: EvolutionEngine = null) -> Dictionary:
+		clock: SimulationClock, evolution: EvolutionEngine = null,
+		civilization: CivilizationEngine = null) -> Dictionary:
 	var pos_value: Variant = player.get("position", Vector3.ZERO)
 	var position: Vector3 = pos_value if pos_value is Vector3 else Vector3.ZERO
 	return {
@@ -23,13 +25,14 @@ static func build_state(world: VoxelWorld, player: Dictionary, inventory: Invent
 		"inventory": inventory.serialize(),
 		"deltas": world.serialize_deltas(),
 		"evolution": evolution.serialize_state() if evolution != null else {"needs_init": true},
+		"civilization": civilization.serialize_state() if civilization != null else {"needs_init": true},
 	}
 
 
 static func validate_save(data: Dictionary) -> bool:
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
-	for key in ["version", "world", "clock", "player", "inventory", "deltas", "evolution"]:
+	for key in ["version", "world", "clock", "player", "inventory", "deltas", "evolution", "civilization"]:
 		if not data.has(key):
 			return false
 	var version_value: Variant = _parse_int(data["version"])
@@ -106,8 +109,17 @@ static func validate_save(data: Dictionary) -> bool:
 	if evolution.has("needs_init"):
 		if typeof(evolution["needs_init"]) != TYPE_BOOL or not evolution["needs_init"]:
 			return false
-		return true
-	if not EvolutionEngine.validate_state(evolution):
+	elif not EvolutionEngine.validate_state(evolution):
+		return false
+
+	var civilization_value: Variant = data["civilization"]
+	if typeof(civilization_value) != TYPE_DICTIONARY:
+		return false
+	var civilization: Dictionary = civilization_value
+	if civilization.has("needs_init"):
+		if typeof(civilization["needs_init"]) != TYPE_BOOL or not civilization["needs_init"]:
+			return false
+	elif not CivilizationEngine.validate_state(civilization):
 		return false
 	return true
 
@@ -180,11 +192,15 @@ static func load_save(path: String) -> Dictionary:
 
 
 static func _migrate(data: Dictionary, from_version: int) -> Variant:
-	if from_version == 1:
+	var version: int = from_version
+	if version == 1:
 		data["evolution"] = {"needs_init": true}
-		data["version"] = 2
-		return data
-	if from_version == SAVE_VERSION:
+		version = 2
+	if version == 2:
+		data["civilization"] = {"needs_init": true}
+		version = 3
+	if version == SAVE_VERSION:
+		data["version"] = SAVE_VERSION
 		return data
 	return null
 

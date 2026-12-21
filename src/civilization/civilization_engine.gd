@@ -945,6 +945,9 @@ func serialize_state() -> Dictionary:
 	var order_out: Array = []
 	for sid in state_order:
 		order_out.append(str(sid))
+	var normalized_events: Array = []
+	for raw_event in events:
+		normalized_events.append(_normalize_event(raw_event))
 	return {
 		"version": STATE_VERSION,
 		"seed": world_seed,
@@ -959,8 +962,22 @@ func serialize_state() -> Dictionary:
 		"state_order": order_out,
 		"states": states_out,
 		"settlements": settlements_out,
-		"events": events.duplicate(true),
+		"events": normalized_events,
 	}
+
+
+static func _normalize_event(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	var out: Dictionary = (raw as Dictionary).duplicate(true)
+	for int_key in ["month", "loss_attacker", "loss_defender", "score"]:
+		if out.has(int_key) and _is_int_like(out[int_key]):
+			out[int_key] = int(out[int_key])
+	if out.has("cell") and typeof(out["cell"]) == TYPE_ARRAY:
+		var arr: Array = out["cell"]
+		if arr.size() == 2 and _is_int_like(arr[0]) and _is_int_like(arr[1]):
+			out["cell"] = [int(arr[0]), int(arr[1])]
+	return out
 
 
 static func _is_int_like(value: Variant) -> bool:
@@ -1303,7 +1320,7 @@ func deserialize_state(data: Dictionary) -> bool:
 		})
 	var temp_events: Array[Dictionary] = []
 	for raw_event in data["events"]:
-		temp_events.append((raw_event as Dictionary).duplicate(true))
+		temp_events.append(_normalize_event(raw_event))
 	states = temp_states
 	state_order = temp_order
 	settlements = temp_settlements
