@@ -6,6 +6,9 @@ var inventory: Inventory = null
 var clock: SimulationClock = null
 var player: PlayerController = null
 var registry: BlockRegistry = null
+var evolution: EvolutionEngine = null
+var creatures: CreatureManager = null
+var weather: Dictionary = {}
 
 var _built: bool = false
 var _status_label: Label
@@ -69,7 +72,7 @@ func _build() -> void:
 
 	_status_label = Label.new()
 	_status_label.position = Vector2(12.0, 8.0)
-	_status_label.size = Vector2(900.0, 90.0)
+	_status_label.size = Vector2(1100.0, 110.0)
 	_style_label(_status_label, 15)
 	add_child(_status_label)
 
@@ -124,6 +127,32 @@ func show_status(text: String) -> void:
 		_message_label.visible = true
 
 
+func _environment_line() -> String:
+	var parts: Array[String] = []
+	if not weather.is_empty():
+		var kind := StringName(str(weather.get("kind", &"clear")))
+		var temp_c: int = int(round(lerpf(-25.0, 40.0, float(weather.get("temperature", 0.5)))))
+		var wind_pct: int = int(round(clampf(float(weather.get("wind", 0.0)), 0.0, 1.0) * 100.0))
+		parts.append("погода: %s, %d°C, ветер %d%%" % [WeatherSystem.weather_name(kind), temp_c, wind_pct])
+	if evolution != null:
+		var alive: int = 0
+		var sapient: int = 0
+		var total: int = 0
+		for rec in evolution.species_snapshot():
+			if bool(rec["extinct"]):
+				continue
+			alive += 1
+			total += int(rec["total_population"])
+			if bool(rec["sapient"]):
+				sapient += 1
+		parts.append("виды: %d (разумных %d), жизнь: %d, месяц: %d" % [alive, sapient, total, evolution.month_index])
+	if creatures != null:
+		parts.append("существ рядом: %d" % creatures.get_creature_count())
+	if parts.is_empty():
+		return "мир: —"
+	return " | ".join(parts)
+
+
 func refresh() -> void:
 	if not _built:
 		return
@@ -152,7 +181,10 @@ func refresh() -> void:
 				chunks_text = "чанки: %d (очередь %d)" % [
 					player.streamer.get_loaded_count(), player.streamer.get_pending_count(),
 				]
-		_status_label.text = "%s\n%s | %s | FPS: %d" % [line1, pos_text, chunks_text, Engine.get_frames_per_second()]
+		var env_line := _environment_line()
+		_status_label.text = "%s\n%s | %s | FPS: %d\n%s" % [
+			line1, pos_text, chunks_text, Engine.get_frames_per_second(), env_line,
+		]
 	else:
 		_status_label.text = "EVOLAND"
 

@@ -15,6 +15,9 @@ var streamer: ChunkStreamer
 var player: PlayerController
 var inventory: Inventory
 var clock: SimulationClock
+var evolution: EvolutionEngine
+var creatures: CreatureManager
+var weather: Dictionary = {}
 var hud: GameHud
 var sun: DirectionalLight3D
 var world_env: WorldEnvironment
@@ -22,6 +25,9 @@ var world_env: WorldEnvironment
 var _seed: int = DEFAULT_SEED
 var _time_accumulator: float = 0.0
 var _save_path: String = SAVE_PATH
+var _weather_cell: Vector2i = Vector2i(-999999, -999999)
+var _weather_day: int = -1
+var _last_event_key: String = ""
 
 
 func _ready() -> void:
@@ -39,10 +45,13 @@ func _ready() -> void:
 	_create_environment()
 	_start_new_world(_seed)
 	_create_player_and_hud()
+	_update_evolution()
+	_update_weather()
 	_update_day_night()
-	show_status("EVOLAND M1: C — крафт, F5 — сохранить, F9 — загрузить, T — скорость")
-	print("EVOLAND M1 ready: seed=%d, spawn=%s, blocks=%d, recipes=%d" % [
+	show_status("EVOLAND M2: эволюция и погода • C — крафт, F5/F9 — сейв/лоад, T — скорость")
+	print("EVOLAND M2 ready: seed=%d, spawn=%s, blocks=%d, recipes=%d, species=%d" % [
 		_seed, str(player.global_position), registry.size(), recipes.size(),
+		evolution.order.size(),
 	])
 
 
@@ -86,6 +95,12 @@ func _start_new_world(world_seed: int) -> void:
 	streamer.set_target_position(spawn_pos)
 	streamer.load_column_now(spawn.x / 16, spawn.z / 16)
 	streamer.tick_streamer()
+	evolution = EvolutionEngine.new(world_seed, macro_world)
+	creatures = CreatureManager.new()
+	creatures.name = "Creatures"
+	creatures.max_creatures = 10
+	add_child(creatures)
+	creatures.setup(evolution, macro_world)
 
 
 func _create_player_and_hud() -> void:
@@ -102,6 +117,9 @@ func _create_player_and_hud() -> void:
 	player.apply_view_state()
 	streamer.target = player
 	streamer.tick_streamer()
+	if creatures != null:
+		creatures.set_target_position(player.global_position)
+		creatures.refresh_now()
 	player.craft_requested.connect(craft_once)
 	player.save_requested.connect(save_game)
 	player.load_requested.connect(load_game)
@@ -112,6 +130,9 @@ func _create_player_and_hud() -> void:
 	hud.clock = clock
 	hud.player = player
 	hud.registry = registry
+	hud.evolution = evolution
+	hud.creatures = creatures
+	hud.weather = weather
 	add_child(hud)
 	hud.refresh()
 
@@ -143,9 +164,72 @@ func _process(delta: float) -> void:
 		if steps > 0:
 			_time_accumulator -= float(steps)
 			clock.advance_micro(steps)
+	_update_evolution()
+	_update_weather()
+	if creatures != null and player != null:
+		creatures.set_target_position(player.global_position)
+		creatures.tick(delta)
 	_update_day_night()
 	if hud != null:
 		hud.refresh()
+
+
+func _update_evolution(max_steps: int = 8) -> void:
+	if clock == null or evolution == null:
+		return
+	var target_month: int = clock.day() / 30
+	var steps: int = 0
+	while evolution.month_index < target_month and steps < max_steps:
+		evolution.tick_month()
+		steps += 1
+		_notify_last_event()
+	if hud != null:
+		hud.evolution = evolution
+
+
+func _notify_last_event() -> void:
+	if evolution == null or evolution.events.is_empty():
+		return
+	var event: Dictionary = evolution.events[evolution.events.size() - 1]
+	if int(event.get("month", -1)) != evolution.month_index:
+		return
+	var key: String = "%d|%s|%s|%s" % [
+		int(event.get("month", 0)), str(event.get("type", "")),
+		str(event.get("species", "")), str(event.get("parent", "")),
+	]
+	if key == _last_event_key:
+		return
+	_last_event_key = key
+	match str(event.get("type", "")):
+		"speciation":
+			var parent_id := StringName(str(event.get("parent", "")))
+			var child_id := StringName(str(event.get("species", "")))
+			var parent_name: String = str(evolution.species[parent_id]["name"]) if evolution.species.has(parent_id) else str(parent_id)
+			var child_name: String = str(evolution.species[child_id]["name"]) if evolution.species.has(child_id) else str(child_id)
+			show_status("Новый вид: %s (от %s)" % [child_name, parent_name])
+		"extinction":
+			var sid := StringName(str(event.get("species", "")))
+			var extinct_name: String = str(evolution.species[sid]["name"]) if evolution.species.has(sid) else str(sid)
+			show_status("Вымирание: %s" % extinct_name)
+		"sapience":
+			var sap_id := StringName(str(event.get("species", "")))
+			var sap_name: String = str(evolution.species[sap_id]["name"]) if evolution.species.has(sap_id) else str(sap_id)
+			show_status("Разумность: %s" % sap_name)
+
+
+func _update_weather() -> void:
+	if clock == null or macro_world == null or player == null:
+		return
+	var cell: Vector2i = macro_world.cell_of(
+		int(floor(player.global_position.x)), int(floor(player.global_position.z)))
+	var day: int = clock.day()
+	if cell == _weather_cell and day == _weather_day and not weather.is_empty():
+		return
+	_weather_cell = cell
+	_weather_day = day
+	weather = WeatherSystem.weather_at(_seed, day, cell, macro_world)
+	if hud != null:
+		hud.weather = weather
 
 
 func _update_day_night() -> void:
@@ -155,13 +239,20 @@ func _update_day_night() -> void:
 	var elevation: float = TimeOfDay.sun_elevation_deg(fraction)
 	var daylight: float = TimeOfDay.daylight_factor(fraction)
 	sun.rotation_degrees = Vector3(-clampf(elevation, 8.0, 75.0), 35.0, 0.0)
-	sun.light_energy = 0.05 + daylight * 1.15
+	var precip: float = clampf(float(weather.get("precipitation", 0.0)), 0.0, 1.0)
+	var kind := StringName(str(weather.get("kind", &"clear")))
+	var overcast: float = clampf(precip * 0.9, 0.0, 0.65)
+	sun.light_energy = (0.05 + daylight * 1.15) * (1.0 - overcast * 0.55)
 	var env: Environment = world_env.environment
 	if env != null:
 		var night_color := Color(0.03, 0.05, 0.12)
 		var day_color := Color(0.45, 0.65, 0.88)
-		env.background_color = night_color.lerp(day_color, daylight)
-		env.ambient_light_energy = 0.18 + daylight * 0.55
+		var sky_color: Color = night_color.lerp(day_color, daylight)
+		if overcast > 0.0:
+			var cloud := Color(0.58, 0.62, 0.68) if kind != &"snow" else Color(0.80, 0.84, 0.90)
+			sky_color = sky_color.lerp(cloud, overcast * daylight)
+		env.background_color = sky_color
+		env.ambient_light_energy = (0.18 + daylight * 0.55) * (1.0 - overcast * 0.25)
 		env.ambient_light_color = Color(0.45, 0.55, 0.78).lerp(Color(0.78, 0.84, 0.92), daylight)
 
 
@@ -186,7 +277,7 @@ func save_game() -> void:
 		"pitch": player.pitch,
 		"third_person": player.third_person,
 	}
-	var data: Dictionary = SaveManager.build_state(voxel_world, player_state, inventory, clock)
+	var data: Dictionary = SaveManager.build_state(voxel_world, player_state, inventory, clock, evolution)
 	var error: Error = SaveManager.save_atomic(_save_path, data)
 	if error == OK:
 		show_status("Сохранено: %s" % _save_path)
@@ -225,6 +316,24 @@ func load_game() -> void:
 	voxel_world = new_world
 	clock = new_clock
 	inventory = new_inventory
+	_seed = int(meta["seed"])
+	var restored_evolution := EvolutionEngine.new(_seed, macro_world, [], false)
+	var evolution_value: Variant = loaded.get("evolution", {})
+	if typeof(evolution_value) == TYPE_DICTIONARY and not bool(evolution_value.get("needs_init", false)):
+		if not restored_evolution.deserialize_state(evolution_value):
+			restored_evolution = EvolutionEngine.new(_seed, macro_world)
+	else:
+		restored_evolution = EvolutionEngine.new(_seed, macro_world)
+	evolution = restored_evolution
+	if creatures == null:
+		creatures = CreatureManager.new()
+		creatures.name = "Creatures"
+		creatures.max_creatures = 10
+		add_child(creatures)
+	creatures.setup(evolution, macro_world)
+	_weather_cell = Vector2i(-999999, -999999)
+	_weather_day = -1
+	_last_event_key = ""
 	streamer.configure(voxel_world, streamer.material, player, VIEW_RADIUS, COLLISION_RADIUS)
 	player.voxel_world = voxel_world
 	player.streamer = streamer
@@ -244,11 +353,21 @@ func load_game() -> void:
 	hud.inventory = inventory
 	hud.clock = clock
 	hud.player = player
+	hud.evolution = evolution
+	hud.creatures = creatures
+	_update_evolution(240)
+	_update_weather()
+	hud.weather = weather
+	if creatures != null:
+		creatures.set_target_position(player.global_position)
+		creatures.refresh_now()
 	_update_day_night()
 	hud.refresh()
 	show_status("Мир загружен")
 
 
 func _exit_tree() -> void:
+	if creatures != null and is_instance_valid(creatures):
+		creatures.shutdown()
 	if streamer != null and is_instance_valid(streamer):
 		streamer.shutdown()
