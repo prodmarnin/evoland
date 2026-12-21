@@ -20,3 +20,6 @@ __pycache__/
 # ОС / редакторы
 .DS_Store
 *.swp
+
+# Импорт сгенерированных текстур Godot
+assets/textures/EVOLAND_TEXTURES/**/*.import
