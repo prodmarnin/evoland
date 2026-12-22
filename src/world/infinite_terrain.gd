@@ -4,6 +4,9 @@ extends Node3D
 # вокруг фокуса (героя или камеры) из ProceduralWilds, с биомными мешами,
 # декором, водой и выгрузкой дальних чанков. Ядро StrategyTerrain не дублируется.
 
+signal chunk_generated(key: Vector2i, origin: Vector3)
+signal chunk_unloaded(key: Vector2i)
+
 const CHUNK_CELLS: int = 8
 const CELL_WORLD: float = StrategyTerrain.CELL_WORLD
 const VIEW_RADIUS: int = 2
@@ -43,6 +46,11 @@ func chunk_world_size() -> float:
 	return float(CHUNK_CELLS) * CELL_WORLD
 
 
+func chunk_origin(key: Vector2i) -> Vector3:
+	return Vector3(float(key.x * CHUNK_CELLS) * CELL_WORLD, 0.0,
+		float(key.y * CHUNK_CELLS) * CELL_WORLD)
+
+
 func is_core_chunk(key: Vector2i) -> bool:
 	if terrain == null:
 		return true
@@ -71,6 +79,7 @@ func update_focus(wx: float, wz: float, max_builds: int = MAX_BUILDS_PER_UPDATE)
 				unload.append(chunk_key)
 		for chunk_key in unload:
 			var node: Node3D = chunks[chunk_key]
+			chunk_unloaded.emit(chunk_key)
 			node.queue_free()
 			chunks.erase(chunk_key)
 	if _ocean != null:
@@ -161,8 +170,7 @@ func _grid_normal(hgrid: PackedFloat32Array, stride: int, gx: int, gz: int) -> V
 
 
 func _build_chunk(key: Vector2i) -> void:
-	var origin := Vector3(float(key.x * CHUNK_CELLS) * CELL_WORLD, 0.0,
-		float(key.y * CHUNK_CELLS) * CELL_WORLD)
+	var origin: Vector3 = chunk_origin(key)
 	var root := Node3D.new()
 	root.name = "Wilds_%d_%d" % [key.x, key.y]
 	add_child(root)
@@ -283,6 +291,7 @@ func _build_chunk(key: Vector2i) -> void:
 	_add_multimesh(root, "Grass", _grass_mesh, _grass_mat, grass_transforms)
 	chunks[key] = root
 	generated_count += 1
+	chunk_generated.emit(key, origin)
 
 
 func _add_multimesh(parent: Node3D, node_name: String, mesh: Mesh, material: Material,

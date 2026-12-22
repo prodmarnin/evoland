@@ -39,6 +39,7 @@ var villagers: Array[Villager] = []
 var predators: Array[Predator] = []
 var resource_nodes: Array[ResourceNode] = []
 var _hero_spawn: Vector3 = Vector3.ZERO
+var _wilds_props: Dictionary = {}
 
 var _sky_material: ShaderMaterial = null
 var _settlement_views: Dictionary = {}
@@ -165,6 +166,8 @@ func _build_presentation_nodes() -> void:
 	infinite_terrain.name = "InfiniteTerrain"
 	add_child(infinite_terrain)
 	infinite_terrain.setup(terrain, _seed)
+	infinite_terrain.chunk_generated.connect(_on_wilds_chunk_generated)
+	infinite_terrain.chunk_unloaded.connect(_on_wilds_chunk_unloaded)
 	settlement_layer = Node3D.new()
 	settlement_layer.name = "Settlements"
 	add_child(settlement_layer)
@@ -431,6 +434,7 @@ func _rebuild_gameplay() -> void:
 	villagers.clear()
 	predators.clear()
 	resource_nodes.clear()
+	_wilds_props.clear()
 	if terrain == null:
 		return
 	if hud != null:
@@ -461,6 +465,9 @@ func _rebuild_gameplay() -> void:
 	_spawn_villagers()
 	_spawn_resources()
 	_spawn_predators()
+	if infinite_terrain != null:
+		for key: Vector2i in infinite_terrain.chunks.keys():
+			_on_wilds_chunk_generated(key, infinite_terrain.chunk_origin(key))
 
 
 func _spawn_villagers() -> void:
@@ -552,6 +559,54 @@ func _spawn_predator_at(pos: Vector3, index: int) -> void:
 	predator.setup(terrain, pos, hero, h)
 	predator.attacked_hero.connect(_on_hero_damaged)
 	predators.append(predator)
+
+
+func _on_wilds_chunk_generated(key: Vector2i, origin: Vector3) -> void:
+	if gameplay_layer == null or terrain == null or _wilds_props.has(key):
+		return
+	var chunk_size: float = float(InfiniteTerrain.CHUNK_CELLS) * StrategyTerrain.CELL_WORLD
+	var span: int = int(chunk_size - 12.0)
+	var props: Array[Node3D] = []
+	for i in range(2):
+		var h: int = _gameplay_hash(key.x * 7 + i, key.y * 11 + i, 409)
+		var px: float = origin.x + 6.0 + float(h % span)
+		var pz: float = origin.z + 6.0 + float((h / 101) % span)
+		if ProceduralWilds.height_at(_seed, px, pz) < 0.6:
+			continue
+		var biome: int = ProceduralWilds.biome_at(_seed, px, pz)
+		var node := ResourceNode.new()
+		node.name = "WildsResource_%d_%d_%d" % [key.x, key.y, i]
+		gameplay_layer.add_child(node)
+		node.setup(terrain, ResourceNode.Kind.TREE
+			if (biome == MacroWorld.FOREST or biome == MacroWorld.PLAINS)
+			else ResourceNode.Kind.ROCK, Vector3(px, 0.0, pz), h)
+		resource_nodes.append(node)
+		props.append(node)
+	var predator_roll: int = _gameplay_hash(key.x, key.y, 419)
+	if hero != null and predator_roll % 3 == 0:
+		var px: float = origin.x + 8.0 + float(predator_roll % span)
+		var pz: float = origin.z + 8.0 + float((predator_roll / 101) % span)
+		if ProceduralWilds.height_at(_seed, px, pz) > 0.6:
+			var predator := Predator.new()
+			predator.name = "WildsPredator_%d_%d" % [key.x, key.y]
+			gameplay_layer.add_child(predator)
+			predator.setup(terrain, Vector3(px, 0.0, pz), hero, predator_roll)
+			predator.attacked_hero.connect(_on_hero_damaged)
+			predators.append(predator)
+			props.append(predator)
+	_wilds_props[key] = props
+
+
+func _on_wilds_chunk_unloaded(key: Vector2i) -> void:
+	var props: Array = _wilds_props.get(key, [])
+	for node in props:
+		if node is Predator:
+			predators.erase(node)
+		elif node is ResourceNode:
+			resource_nodes.erase(node)
+		if is_instance_valid(node):
+			node.queue_free()
+	_wilds_props.erase(key)
 
 
 func _set_hero_mode(active: bool) -> void:

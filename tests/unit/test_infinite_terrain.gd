@@ -78,3 +78,23 @@ func test_height_seam_and_ocean(t) -> bool:
 	infinite.free()
 	terrain.free()
 	return true
+
+
+func test_chunk_signals(t) -> bool:
+	var pair := _make_world()
+	var terrain: StrategyTerrain = pair[1]
+	var infinite: InfiniteTerrain = pair[2]
+	var generated: Array[Vector2i] = []
+	var unloaded: Array[Vector2i] = []
+	infinite.chunk_generated.connect(func(key: Vector2i, _origin: Vector3) -> void:
+		generated.append(key))
+	infinite.chunk_unloaded.connect(func(key: Vector2i) -> void:
+		unloaded.append(key))
+	infinite.update_focus(2000.0, 2000.0, 1000)
+	t.eq(generated.size(), infinite.chunks.size(), "сигнал на каждый созданный чанк")
+	t.eq(unloaded.size(), 0, "пока ничего не выгружено")
+	infinite.update_focus(9000.0, 9000.0, 1000)
+	t.gt(unloaded.size(), 0, "выгрузка сообщает о себе сигналом")
+	infinite.free()
+	terrain.free()
+	return true

@@ -91,6 +91,7 @@ func _initialize() -> void:
 
 	var hero_moved: float = 0.0
 	var wilds_chunks: int = 0
+	var wilds_props: int = 0
 	await _send_key(KEY_F, KEY_F, true)
 	await _send_key(KEY_F, KEY_F, false)
 	await _frames(2)
@@ -148,6 +149,11 @@ func _initialize() -> void:
 			wilds_chunks = game.infinite_terrain.chunks.size()
 			if wilds_chunks <= 0:
 				_fail("бесконечные внешние чанки не созданы")
+			for props in game._wilds_props.values():
+				var prop_list: Array = props
+				wilds_props += prop_list.size()
+			if wilds_props <= 0:
+				_fail("во внешних землях нет ресурсов/хищников")
 			if not is_finite(hero.position.y):
 				_fail("высота героя во внешних землях не конечна")
 		await _send_key(KEY_F, KEY_F, true)
@@ -171,10 +177,10 @@ func _initialize() -> void:
 		_fail("ресурсные узлы не созданы")
 	if beasts <= 0:
 		_fail("хищники не созданы")
-	print("Input smoke: w=%.2f s=%.2f d=%.2f a=%.2f ru=%.2f ru_phys=%.2f yaw_delta=%.2f trees=%d fauna=%d hero_moved=%.2f villagers=%d resources=%d predators=%d wilds_chunks=%d failures=%d" % [
+	print("Input smoke: w=%.2f s=%.2f d=%.2f a=%.2f ru=%.2f ru_phys=%.2f yaw_delta=%.2f trees=%d fauna=%d hero_moved=%.2f villagers=%d resources=%d predators=%d wilds_chunks=%d wilds_props=%d failures=%d" % [
 		w_dot, s_dot, d_dot, a_dot, ru_dot, ru_phys_dot, yaw_delta,
 		game.terrain.tree_count, game.fauna.get_group_count(), hero_moved,
-		villagers, resources, beasts, wilds_chunks, failures,
+		villagers, resources, beasts, wilds_chunks, wilds_props, failures,
 	])
 	game.queue_free()
 	await process_frame
