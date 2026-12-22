@@ -7,6 +7,8 @@ const CELL_WORLD: float = 8.0
 const HEIGHT_SCALE: float = 0.75
 const UV_TEX_SCALE: float = 10.0
 const CORE_BLEND: float = 48.0
+const TERRACE_STEP: float = 1.5
+const CLIFF_TEXTURE: String = "STONE/stone_01.png"
 const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
 const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
 const BIOME_NAMES: Array[String] = ["океан", "берег", "равнины", "лес", "пустыня", "тундра", "горы"]
@@ -39,6 +41,8 @@ var grass_count: int = 0
 var water_node: MeshInstance3D = null
 
 var _water_material: ShaderMaterial = null
+var _biome_materials: Dictionary = {}
+var _cliff_material: ShaderMaterial = null
 
 
 static func _hash3(x: int, y: int, z: int, salt: int) -> int:
@@ -104,6 +108,11 @@ func _build_heights() -> void:
 
 
 func sample_height(wx: float, wz: float) -> float:
+	# Воксельные террасы: игровая поверхность совпадает с видимой ступенью.
+	return roundf(smooth_height(wx, wz) / TERRACE_STEP) * TERRACE_STEP
+
+
+func smooth_height(wx: float, wz: float) -> float:
 	if heights.is_empty():
 		return 0.0
 	var core_w: float = float(grid_w) * CELL_WORLD
@@ -138,84 +147,173 @@ func _sample_core_height(wx: float, wz: float) -> float:
 	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 
-func _vertex_normal(gx: int, gz: int) -> Vector3:
-	var stride: int = grid_w + 1
-	var x0: int = maxi(gx - 1, 0)
-	var x1: int = mini(gx + 1, grid_w)
-	var z0: int = maxi(gz - 1, 0)
-	var z1: int = mini(gz + 1, grid_h)
-	var dx: float = (heights[gz * stride + x1] - heights[gz * stride + x0]) / float(maxi(x1 - x0, 1) * int(CELL_WORLD))
-	var dz: float = (heights[z1 * stride + gx] - heights[z0 * stride + gx]) / float(maxi(z1 - z0, 1) * int(CELL_WORLD))
-	return Vector3(-dx, 1.0, -dz).normalized()
+func biome_at_world(wx: float, wz: float) -> int:
+	if macro == null:
+		return 0
+	var cell := Vector2i(floori(wx / CELL_WORLD), floori(wz / CELL_WORLD))
+	if macro.in_bounds_cell(cell):
+		return macro.biome_id[macro.cell_index(cell)]
+	return ProceduralWilds.biome_at(macro.seed, wx, wz)
 
 
-func _build_terrain_meshes() -> void:
+func _new_bucket() -> Dictionary:
+	return {
+		"vertices": PackedVector3Array(), "normals": PackedVector3Array(),
+		"colors": PackedColorArray(), "uvs": PackedVector2Array(), "indices": PackedInt32Array(),
+	}
+
+
+func _append_quad(data: Dictionary, corners: Array[Vector3], normal: Vector3,
+		tint: Color, quad_uvs: Array[Vector2]) -> void:
+	var vertices: PackedVector3Array = data["vertices"]
+	var normals: PackedVector3Array = data["normals"]
+	var colors: PackedColorArray = data["colors"]
+	var uvs: PackedVector2Array = data["uvs"]
+	var indices: PackedInt32Array = data["indices"]
+	var base: int = vertices.size()
+	for i in range(4):
+		vertices.append(corners[i])
+		normals.append(normal)
+		colors.append(tint)
+		uvs.append(quad_uvs[i])
+	indices.append(base)
+	indices.append(base + 1)
+	indices.append(base + 2)
+	indices.append(base)
+	indices.append(base + 2)
+	indices.append(base + 3)
+	data["vertices"] = vertices
+	data["normals"] = normals
+	data["colors"] = colors
+	data["uvs"] = uvs
+	data["indices"] = indices
+
+
+func _biome_material(biome: int) -> ShaderMaterial:
+	if _biome_materials.has(biome):
+		return _biome_materials[biome]
+	var idx: int = clampi(biome, 0, BIOME_TEXTURES.size() - 1)
+	var mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+		TERRAIN_SHADER, BIOME_TEXTURES[idx], BIOME_FALLBACK_COLORS[idx],
+		{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.62,
+		 "cloud_shadow_strength": 0.20, "macro_variation": 0.24})
+	_biome_materials[biome] = mat
+	return mat
+
+
+func _cliff_material_cached() -> ShaderMaterial:
+	if _cliff_material == null:
+		_cliff_material = MaterialLibrary.make_shader_material(
+			TERRAIN_SHADER, CLIFF_TEXTURE, Color(0.44, 0.42, 0.39),
+			{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.0,
+			 "cloud_shadow_strength": 0.08, "macro_variation": 0.30})
+	return _cliff_material
+
+
+func _make_surface_node(node_name: String, data: Dictionary, material: Material) -> MeshInstance3D:
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = data["vertices"]
+	arrays[Mesh.ARRAY_NORMAL] = data["normals"]
+	arrays[Mesh.ARRAY_COLOR] = data["colors"]
+	arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
+	arrays[Mesh.ARRAY_INDEX] = data["indices"]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var node := MeshInstance3D.new()
+	node.name = node_name
+	node.mesh = mesh
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return node
+
+
+func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vector2i,
+		name_prefix: String) -> int:
+	if parent == null or macro == null or heights.is_empty():
+		return 0
 	var buckets: Dictionary = {}
-	for biome in range(BIOME_TEXTURES.size()):
-		buckets[biome] = {
-			"vertices": PackedVector3Array(), "normals": PackedVector3Array(),
-			"colors": PackedColorArray(), "uvs": PackedVector2Array(), "indices": PackedInt32Array(),
-		}
-	for cz in range(grid_h):
-		for cx in range(grid_w):
-			var idx: int = cz * grid_w + cx
-			var biome: int = clampi(macro.biome_id[idx], 0, BIOME_TEXTURES.size() - 1)
-			var data: Dictionary = buckets[biome]
-			var vertices: PackedVector3Array = data["vertices"]
-			var normals: PackedVector3Array = data["normals"]
-			var colors: PackedColorArray = data["colors"]
-			var uvs: PackedVector2Array = data["uvs"]
-			var indices: PackedInt32Array = data["indices"]
-			var base: int = vertices.size()
-			var brightness: float = 0.90 + float(_hash3(cx, cz, biome, macro.seed) % 100) / 100.0 * 0.12
+	var cliffs: Dictionary = _new_bucket()
+	var neighbours: Array = [
+		[Vector2i(-1, 0), Vector3(-1.0, 0.0, 0.0)],
+		[Vector2i(1, 0), Vector3(1.0, 0.0, 0.0)],
+		[Vector2i(0, -1), Vector3(0.0, 0.0, -1.0)],
+		[Vector2i(0, 1), Vector3(0.0, 0.0, 1.0)],
+	]
+	for cz in range(origin_cell.y, origin_cell.y + size_cells.y):
+		for cx in range(origin_cell.x, origin_cell.x + size_cells.x):
+			var x0: float = float(cx) * CELL_WORLD
+			var z0: float = float(cz) * CELL_WORLD
+			var x1: float = x0 + CELL_WORLD
+			var z1: float = z0 + CELL_WORLD
+			var center_x: float = x0 + CELL_WORLD * 0.5
+			var center_z: float = z0 + CELL_WORLD * 0.5
+			var top: float = sample_height(center_x, center_z)
+			var biome: int = clampi(biome_at_world(center_x, center_z), 0, BIOME_TEXTURES.size() - 1)
+			if not buckets.has(biome):
+				buckets[biome] = _new_bucket()
+			var brightness: float = 0.88 + float(_hash3(cx, cz, biome, macro.seed) % 100) / 100.0 * 0.16
 			var tint := Color(brightness, brightness, brightness)
-			var corners: Array[Vector2i] = [
-				Vector2i(cx, cz), Vector2i(cx, cz + 1), Vector2i(cx + 1, cz + 1), Vector2i(cx + 1, cz),
-			]
-			for corner in corners:
-				var gx: int = corner.x
-				var gz: int = corner.y
-				var wx: float = float(gx) * CELL_WORLD
-				var wz: float = float(gz) * CELL_WORLD
-				vertices.append(Vector3(wx, heights[gz * (grid_w + 1) + gx], wz))
-				normals.append(_vertex_normal(gx, gz))
-				colors.append(tint)
-				uvs.append(Vector2(wx, wz) / UV_TEX_SCALE)
-			indices.append(base)
-			indices.append(base + 1)
-			indices.append(base + 2)
-			indices.append(base)
-			indices.append(base + 2)
-			indices.append(base + 3)
-			data["vertices"] = vertices
-			data["normals"] = normals
-			data["colors"] = colors
-			data["uvs"] = uvs
-			data["indices"] = indices
-	for biome in range(BIOME_TEXTURES.size()):
+			_append_quad(buckets[biome],
+				[Vector3(x0, top, z0), Vector3(x0, top, z1),
+				 Vector3(x1, top, z1), Vector3(x1, top, z0)],
+				Vector3.UP, tint,
+				[Vector2(x0, z0) / UV_TEX_SCALE, Vector2(x0, z1) / UV_TEX_SCALE,
+				 Vector2(x1, z1) / UV_TEX_SCALE, Vector2(x1, z0) / UV_TEX_SCALE])
+			for entry in neighbours:
+				var dir: Vector2i = entry[0]
+				var normal: Vector3 = entry[1]
+				var ntop: float = sample_height(center_x + float(dir.x) * CELL_WORLD,
+					center_z + float(dir.y) * CELL_WORLD)
+				if ntop >= top - 0.01:
+					continue
+				var shade: float = 0.58 + 0.12 * float(absi(cx + cz * 3) % 3) / 2.0
+				var cliff_tint := Color(shade, shade, shade)
+				var corners: Array[Vector3] = []
+				var quad_uvs: Array[Vector2] = []
+				if dir.x == 1:
+					corners = [Vector3(x1, ntop, z0), Vector3(x1, ntop, z1),
+						Vector3(x1, top, z1), Vector3(x1, top, z0)]
+					quad_uvs = [Vector2(z0, ntop), Vector2(z1, ntop),
+						Vector2(z1, top), Vector2(z0, top)]
+				elif dir.x == -1:
+					corners = [Vector3(x0, ntop, z1), Vector3(x0, ntop, z0),
+						Vector3(x0, top, z0), Vector3(x0, top, z1)]
+					quad_uvs = [Vector2(z1, ntop), Vector2(z0, ntop),
+						Vector2(z0, top), Vector2(z1, top)]
+				elif dir.y == 1:
+					corners = [Vector3(x1, ntop, z1), Vector3(x0, ntop, z1),
+						Vector3(x0, top, z1), Vector3(x1, top, z1)]
+					quad_uvs = [Vector2(x1, ntop), Vector2(x0, ntop),
+						Vector2(x0, top), Vector2(x1, top)]
+				else:
+					corners = [Vector3(x0, ntop, z0), Vector3(x1, ntop, z0),
+						Vector3(x1, top, z0), Vector3(x0, top, z0)]
+					quad_uvs = [Vector2(x0, ntop), Vector2(x1, ntop),
+						Vector2(x1, top), Vector2(x0, top)]
+				for ui in range(quad_uvs.size()):
+					quad_uvs[ui] = quad_uvs[ui] / UV_TEX_SCALE
+				_append_quad(cliffs, corners, normal, cliff_tint, quad_uvs)
+	var surfaces: int = 0
+	for biome: int in buckets.keys():
 		var data: Dictionary = buckets[biome]
 		var indices: PackedInt32Array = data["indices"]
 		if indices.is_empty():
 			continue
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = data["vertices"]
-		arrays[Mesh.ARRAY_NORMAL] = data["normals"]
-		arrays[Mesh.ARRAY_COLOR] = data["colors"]
-		arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
-		arrays[Mesh.ARRAY_INDEX] = indices
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		var node := MeshInstance3D.new()
-		node.name = "Terrain_%s" % (BIOME_NAMES[biome] if biome < BIOME_NAMES.size() else str(biome))
-		node.mesh = mesh
-		var mat: ShaderMaterial = MaterialLibrary.make_shader_material(
-			TERRAIN_SHADER, BIOME_TEXTURES[biome], BIOME_FALLBACK_COLORS[biome],
-			{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.55,
-			 "cloud_shadow_strength": 0.20, "macro_variation": 0.24})
-		node.material_override = mat
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		add_child(node)
+		parent.add_child(_make_surface_node("%s_%s" % [name_prefix,
+			BIOME_NAMES[biome] if biome < BIOME_NAMES.size() else str(biome)],
+			data, _biome_material(biome)))
+		surfaces += 1
+	var cliff_indices: PackedInt32Array = cliffs["indices"]
+	if not cliff_indices.is_empty():
+		parent.add_child(_make_surface_node("%s_Cliffs" % name_prefix, cliffs,
+			_cliff_material_cached()))
+		surfaces += 1
+	return surfaces
+
+
+func _build_terrain_meshes() -> void:
+	build_region_meshes(self, Vector2i.ZERO, Vector2i(grid_w, grid_h), "Terrain")
 
 
 func get_water_material() -> ShaderMaterial:
@@ -261,9 +359,9 @@ func _build_water() -> void:
 			var elevation: int = macro.elevation[idx]
 			if macro.river[idx] == 0 or elevation <= macro.sea_level:
 				continue
-			var y: float = float(elevation - macro.sea_level) * HEIGHT_SCALE + 0.08
 			var x0: float = float(cx) * CELL_WORLD
 			var z0: float = float(cz) * CELL_WORLD
+			var y: float = sample_height(x0 + CELL_WORLD * 0.5, z0 + CELL_WORLD * 0.5) + 0.06
 			var x1: float = x0 + CELL_WORLD
 			var z1: float = z0 + CELL_WORLD
 			var base: int = river_vertices.size()
@@ -379,12 +477,8 @@ func _build_props() -> void:
 					rock_count += 1
 
 	if not trunk_transforms.is_empty():
-		var trunk_mesh := CylinderMesh.new()
-		trunk_mesh.top_radius = 0.18
-		trunk_mesh.bottom_radius = 0.30
-		trunk_mesh.height = 2.2
-		trunk_mesh.radial_segments = 6
-		trunk_mesh.rings = 1
+		var trunk_mesh := BoxMesh.new()
+		trunk_mesh.size = Vector3(0.50, 2.2, 0.50)
 		var bark_mat: StandardMaterial3D = MaterialLibrary.make_material(
 			"WOOD/oak_bark_01.png", Color(0.38, 0.26, 0.16), 0.95)
 		_make_multimesh("TreeTrunks", trunk_mesh, bark_mat, trunk_transforms, bounds)
@@ -392,29 +486,19 @@ func _build_props() -> void:
 			FOLIAGE_SHADER, "VEGETATION/oak_leaves_01.png", Color(0.24, 0.48, 0.22),
 			{"wind_strength": 0.10, "wind_speed": 1.2, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		if not oak_transforms.is_empty():
-			var oak_mesh := SphereMesh.new()
-			oak_mesh.radius = 1.8
-			oak_mesh.height = 2.6
-			oak_mesh.radial_segments = 7
-			oak_mesh.rings = 3
+			var oak_mesh := BoxMesh.new()
+			oak_mesh.size = Vector3(3.4, 2.6, 3.4)
 			_make_multimesh("OakCanopies", oak_mesh, leaf_mat, oak_transforms, bounds)
 		if not pine_transforms.is_empty():
-			var pine_mesh := CylinderMesh.new()
-			pine_mesh.top_radius = 0.05
-			pine_mesh.bottom_radius = 1.55
-			pine_mesh.height = 3.2
-			pine_mesh.radial_segments = 7
-			pine_mesh.rings = 1
+			var pine_mesh := BoxMesh.new()
+			pine_mesh.size = Vector3(2.9, 3.4, 2.9)
 			var pine_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
 				FOLIAGE_SHADER, "VEGETATION/pine_leaves_01.png", Color(0.18, 0.40, 0.22),
 				{"wind_strength": 0.07, "wind_speed": 1.0, "alpha_scissor": 0.45, "use_alpha": 1.0})
 			_make_multimesh("PineCanopies", pine_mesh, pine_mat, pine_transforms, bounds)
 	if not rock_transforms.is_empty():
-		var rock_mesh := SphereMesh.new()
-		rock_mesh.radius = 1.0
-		rock_mesh.height = 1.2
-		rock_mesh.radial_segments = 5
-		rock_mesh.rings = 2
+		var rock_mesh := BoxMesh.new()
+		rock_mesh.size = Vector3(1.4, 1.0, 1.4)
 		var rock_mat: StandardMaterial3D = MaterialLibrary.make_material(
 			"STONE/stone_01.png", Color(0.48, 0.48, 0.48), 0.95)
 		_make_multimesh("Rocks", rock_mesh, rock_mat, rock_transforms, bounds)

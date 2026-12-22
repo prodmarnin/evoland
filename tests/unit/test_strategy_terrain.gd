@@ -36,6 +36,14 @@ func test_terrain_build_and_textures(t) -> bool:
 	t.gt(mesh_nodes, 3, "несколько мешей ландшафта/воды")
 	t.gt(textured, 0, "материалы ландшафта используют текстуры")
 	t.check(terrain.water_node != null, "водная поверхность создана")
+	var cliffs: int = 0
+	for child in terrain.get_children():
+		if child is MeshInstance3D and str(child.name).ends_with("Cliffs"):
+			cliffs += 1
+	t.eq(cliffs, 1, "обрывы воксельных террас построены")
+	var stepped: float = terrain.sample_height(123.4, 321.0)
+	t.almost_eq(stepped / StrategyTerrain.TERRACE_STEP,
+		roundf(stepped / StrategyTerrain.TERRACE_STEP), 0.0001, "высота лежит на террасной сетке")
 	t.check(terrain.tree_count > 100, "деревья расставлены (%d)" % terrain.tree_count)
 	t.check(terrain.grass_count > 0, "трава/цветы расставлены (%d)" % terrain.grass_count)
 	var multimeshes: int = 0

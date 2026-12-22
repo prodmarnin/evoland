@@ -142,12 +142,9 @@ func rebuild(evolution: EvolutionEngine) -> void:
 			group_count += 1
 
 
-func _sphere_mesh(radius: float, height: float, segments: int = 8) -> SphereMesh:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = height
-	mesh.radial_segments = segments
-	mesh.rings = 4
+func _box_mesh(size: Vector3) -> BoxMesh:
+	var mesh := BoxMesh.new()
+	mesh.size = size
 	return mesh
 
 
@@ -161,65 +158,45 @@ func _build_animal(role: String, genome: Dictionary, sapient: bool, seed_int: in
 	var is_predator: bool = role == "predator"
 	var body_len: float = 1.55 if is_predator else 1.35
 	var body := MeshInstance3D.new()
-	body.mesh = _sphere_mesh(0.72, 1.15)
-	body.scale = Vector3(0.95, 0.82, body_len)
+	body.mesh = _box_mesh(Vector3(0.95, 0.82, body_len))
 	body.position = Vector3(0.0, 0.95, 0.0)
 	body.material_override = mat
 	root.add_child(body)
 	for lx in [-1.0, 1.0]:
 		for lz in [-1.0, 1.0]:
 			var leg := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.09
-			cyl.bottom_radius = 0.075
-			cyl.height = 0.62
-			cyl.radial_segments = 6
-			cyl.rings = 1
-			leg.mesh = cyl
+			leg.mesh = _box_mesh(Vector3(0.16, 0.62, 0.16))
 			leg.position = Vector3(lx * 0.28, 0.31, lz * 0.40 * body_len)
 			leg.material_override = mat
 			root.add_child(leg)
 	var head := MeshInstance3D.new()
-	head.mesh = _sphere_mesh(0.38 if not is_predator else 0.36, 0.62)
+	head.mesh = _box_mesh(Vector3(0.50, 0.45, 0.50) if not is_predator else Vector3(0.46, 0.42, 0.50))
 	head.position = Vector3(0.0, 1.28 if not is_predator else 1.20, 0.88 * body_len * 0.72)
 	head.material_override = _accent if sapient else mat
 	root.add_child(head)
-	# Уши/рога: небольшие конусы, разные для ролей.
+	var snout := MeshInstance3D.new()
+	snout.mesh = _box_mesh(Vector3(0.24, 0.18, 0.26))
+	snout.position = head.position + Vector3(0.0, -0.10, 0.30)
+	snout.material_override = mat
+	root.add_child(snout)
+	# Уши/рога: кубические детали, разные для ролей.
 	for sx in [-1.0, 1.0]:
 		var ear := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.11 if not is_predator else 0.13
-		cone.height = 0.36 if not is_predator else 0.30
-		cone.radial_segments = 5
-		cone.rings = 1
-		ear.mesh = cone
+		ear.mesh = _box_mesh(Vector3(0.12, 0.30, 0.10) if not is_predator else Vector3(0.12, 0.26, 0.10))
 		ear.position = Vector3(sx * 0.20, 1.60 if not is_predator else 1.50, 0.95 * body_len * 0.70)
 		ear.rotation_degrees = Vector3(0.0, 0.0, sx * -18.0)
 		ear.material_override = mat
 		root.add_child(ear)
 	if not is_predator:
 		var tail := MeshInstance3D.new()
-		var tail_mesh := CylinderMesh.new()
-		tail_mesh.top_radius = 0.04
-		tail_mesh.bottom_radius = 0.10
-		tail_mesh.height = 0.55
-		tail_mesh.radial_segments = 5
-		tail_mesh.rings = 1
-		tail.mesh = tail_mesh
+		tail.mesh = _box_mesh(Vector3(0.12, 0.12, 0.55))
 		tail.position = Vector3(0.0, 1.02, -0.78 * body_len)
 		tail.rotation_degrees = Vector3(-52.0, 0.0, 0.0)
 		tail.material_override = mat
 		root.add_child(tail)
 	if sapient:
 		var crown := MeshInstance3D.new()
-		var crown_mesh := CylinderMesh.new()
-		crown_mesh.top_radius = 0.24
-		crown_mesh.bottom_radius = 0.20
-		crown_mesh.height = 0.16
-		crown_mesh.radial_segments = 6
-		crown_mesh.rings = 1
-		crown.mesh = crown_mesh
+		crown.mesh = _box_mesh(Vector3(0.40, 0.14, 0.40))
 		crown.position = Vector3(0.0, 1.64, 0.88 * body_len * 0.72)
 		crown.material_override = _accent
 		root.add_child(crown)

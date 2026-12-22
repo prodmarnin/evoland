@@ -66,8 +66,9 @@ func test_height_seam_and_ocean(t) -> bool:
 	t.check(is_finite(outside_h), "высота за ядром конечна")
 	t.check(absf(outside_h - edge_h) < 3.0,
 		"шов у границы мягкий (%.2f vs %.2f)" % [edge_h, outside_h])
-	t.almost_eq(wild_h, ProceduralWilds.height_at(2026, size.x + 400.0, size.y * 0.5),
-		0.0001, "далеко от ядра — чистый процедурный рельеф")
+	var expected_wild: float = roundf(ProceduralWilds.height_at(
+		2026, size.x + 400.0, size.y * 0.5) / StrategyTerrain.TERRACE_STEP) * StrategyTerrain.TERRACE_STEP
+	t.almost_eq(wild_h, expected_wild, 0.0001, "далеко от ядра — чистый процедурный рельеф")
 	t.almost_eq(terrain.sample_height(-200.0, -200.0),
 		terrain.sample_height(-200.0, -200.0), 0.0001, "высота детерминирована")
 	infinite.update_focus(1234.0, 5678.0, 0)

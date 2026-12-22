@@ -87,12 +87,12 @@ func _build_visual() -> void:
 	_body = Node3D.new()
 	_body.name = "WolfBody"
 	add_child(_body)
-	var torso := HumanoidBuilder.add_sphere(_body, "Torso", 0.55, 0.85,
-		Vector3(0.0, 0.85, 0.0), fur, 7)
-	torso.scale = Vector3(0.90, 0.78, 1.45)
-	var head := HumanoidBuilder.add_sphere(_body, "Head", 0.30, 0.50,
-		Vector3(0.0, 1.02, 0.82), fur, 7)
-	head.scale = Vector3(0.95, 0.90, 1.10)
+	var torso := HumanoidBuilder.add_box(_body, "Torso", Vector3(0.90, 0.70, 1.30),
+		Vector3(0.0, 0.85, 0.0), fur)
+	torso.rotation_degrees = Vector3.ZERO
+	var head := HumanoidBuilder.add_box(_body, "Head", Vector3(0.50, 0.44, 0.52),
+		Vector3(0.0, 1.02, 0.82), fur)
+	head.rotation_degrees = Vector3.ZERO
 	HumanoidBuilder.add_box(_body, "Snout", Vector3(0.20, 0.16, 0.30),
 		Vector3(0.0, 0.98, 1.12), fur)
 	HumanoidBuilder.add_box(_body, "EyeL", Vector3(0.05, 0.04, 0.03),
@@ -100,11 +100,11 @@ func _build_visual() -> void:
 	HumanoidBuilder.add_box(_body, "EyeR", Vector3(0.05, 0.04, 0.03),
 		Vector3(0.11, 1.10, 1.02), dark)
 	for sx in [-1.0, 1.0]:
-		var ear := HumanoidBuilder.add_cylinder(_body, "Ear", 0.0, 0.10, 0.24,
-			Vector3(sx * 0.16, 1.28, 0.80), fur, 5)
+		var ear := HumanoidBuilder.add_box(_body, "Ear", Vector3(0.12, 0.26, 0.10),
+			Vector3(sx * 0.16, 1.28, 0.80), fur)
 		ear.rotation_degrees = Vector3(0.0, 0.0, sx * -14.0)
-	var tail := HumanoidBuilder.add_cylinder(_body, "Tail", 0.03, 0.10, 0.60,
-		Vector3(0.0, 0.98, -0.78), fur, 5)
+	var tail := HumanoidBuilder.add_box(_body, "Tail", Vector3(0.12, 0.12, 0.60),
+		Vector3(0.0, 0.98, -0.78), fur)
 	tail.rotation_degrees = Vector3(-58.0, 0.0, 0.0)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
@@ -112,8 +112,8 @@ func _build_visual() -> void:
 			leg.name = "Leg"
 			leg.position = Vector3(sx * 0.26, 0.62, sz * 0.42)
 			add_child(leg)
-			HumanoidBuilder.add_cylinder(leg, "LegMesh", 0.075, 0.06, 0.60,
-				Vector3(0.0, -0.30, 0.0), fur, 5)
+			HumanoidBuilder.add_box(leg, "LegMesh", Vector3(0.14, 0.60, 0.14),
+				Vector3(0.0, -0.30, 0.0), fur)
 			_legs.append(leg)
 
 

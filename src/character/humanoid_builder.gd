@@ -62,41 +62,43 @@ static func build(parent: Node3D, skin: Material, cloth: Material, accent: Mater
 	add_box(root, "Torso", Vector3(0.46, 0.52, 0.28), Vector3(0.0, 1.16, 0.0), cloth)
 	add_box(root, "Belt", Vector3(0.40, 0.08, 0.25), Vector3(0.0, 0.90, 0.0), accent)
 	add_box(root, "Collar", Vector3(0.30, 0.07, 0.22), Vector3(0.0, 1.44, 0.0), accent)
-	add_cylinder(root, "Neck", 0.07, 0.08, 0.12, Vector3(0.0, 1.49, 0.0), skin, 6)
-	var head := add_sphere(root, "Head", 0.20, 0.40, Vector3(0.0, 1.67, 0.0), skin, 8)
-	add_sphere(root, "Hair", 0.215, 0.30, Vector3(0.0, 1.76, -0.02), hair, 8)
-	add_box(root, "EyeL", Vector3(0.05, 0.045, 0.02), Vector3(-0.075, 1.69, 0.185), dark)
-	add_box(root, "EyeR", Vector3(0.05, 0.045, 0.02), Vector3(0.075, 1.69, 0.185), dark)
-	add_box(root, "Nose", Vector3(0.045, 0.06, 0.05), Vector3(0.0, 1.63, 0.20), skin)
+	add_box(root, "Neck", Vector3(0.12, 0.10, 0.12), Vector3(0.0, 1.50, 0.0), skin)
+	var head := add_box(root, "Head", Vector3(0.34, 0.34, 0.34), Vector3(0.0, 1.67, 0.0), skin)
+	add_box(root, "Hair", Vector3(0.38, 0.12, 0.38), Vector3(0.0, 1.85, -0.01), hair)
+	add_box(root, "HairBack", Vector3(0.38, 0.26, 0.10), Vector3(0.0, 1.70, -0.17), hair)
+	add_box(root, "EyeL", Vector3(0.05, 0.045, 0.02), Vector3(-0.075, 1.69, 0.175), dark)
+	add_box(root, "EyeR", Vector3(0.05, 0.045, 0.02), Vector3(0.075, 1.69, 0.175), dark)
+	add_box(root, "Nose", Vector3(0.045, 0.06, 0.05), Vector3(0.0, 1.63, 0.19), skin)
 	if with_hat:
-		add_cylinder(root, "Hat", 0.0, 0.24, 0.28, Vector3(0.0, 1.96, 0.0), accent, 7)
+		add_box(root, "HatBrim", Vector3(0.46, 0.07, 0.46), Vector3(0.0, 1.94, 0.0), accent)
+		add_box(root, "HatTop", Vector3(0.30, 0.24, 0.30), Vector3(0.0, 2.08, 0.0), accent)
 
 	var arm_l := Node3D.new()
 	arm_l.name = "ArmL"
 	arm_l.position = Vector3(-0.30, 1.38, 0.0)
 	root.add_child(arm_l)
-	add_cylinder(arm_l, "ArmMeshL", 0.065, 0.06, 0.48, Vector3(0.0, -0.24, 0.0), cloth, 6)
-	add_sphere(arm_l, "HandL", 0.075, 0.14, Vector3(0.0, -0.50, 0.0), skin, 6)
+	add_box(arm_l, "ArmMeshL", Vector3(0.13, 0.48, 0.13), Vector3(0.0, -0.24, 0.0), cloth)
+	add_box(arm_l, "HandL", Vector3(0.13, 0.13, 0.13), Vector3(0.0, -0.50, 0.0), skin)
 
 	var arm_r := Node3D.new()
 	arm_r.name = "ArmR"
 	arm_r.position = Vector3(0.30, 1.38, 0.0)
 	root.add_child(arm_r)
-	add_cylinder(arm_r, "ArmMeshR", 0.065, 0.06, 0.48, Vector3(0.0, -0.24, 0.0), cloth, 6)
-	add_sphere(arm_r, "HandR", 0.075, 0.14, Vector3(0.0, -0.50, 0.0), skin, 6)
+	add_box(arm_r, "ArmMeshR", Vector3(0.13, 0.48, 0.13), Vector3(0.0, -0.24, 0.0), cloth)
+	add_box(arm_r, "HandR", Vector3(0.13, 0.13, 0.13), Vector3(0.0, -0.50, 0.0), skin)
 
 	var leg_l := Node3D.new()
 	leg_l.name = "LegL"
 	leg_l.position = Vector3(-0.12, 0.82, 0.0)
 	root.add_child(leg_l)
-	add_cylinder(leg_l, "LegMeshL", 0.08, 0.07, 0.68, Vector3(0.0, -0.34, 0.0), accent, 6)
+	add_box(leg_l, "LegMeshL", Vector3(0.15, 0.68, 0.16), Vector3(0.0, -0.34, 0.0), accent)
 	add_box(leg_l, "FootL", Vector3(0.14, 0.10, 0.24), Vector3(0.0, -0.72, 0.04), dark)
 
 	var leg_r := Node3D.new()
 	leg_r.name = "LegR"
 	leg_r.position = Vector3(0.12, 0.82, 0.0)
 	root.add_child(leg_r)
-	add_cylinder(leg_r, "LegMeshR", 0.08, 0.07, 0.68, Vector3(0.0, -0.34, 0.0), accent, 6)
+	add_box(leg_r, "LegMeshR", Vector3(0.15, 0.68, 0.16), Vector3(0.0, -0.34, 0.0), accent)
 	add_box(leg_r, "FootR", Vector3(0.14, 0.10, 0.24), Vector3(0.0, -0.72, 0.04), dark)
 
 	return {
