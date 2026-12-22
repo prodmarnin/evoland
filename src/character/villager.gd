@@ -17,6 +17,7 @@ var _phase: float = 0.0
 var _radius: float = 3.0
 var _speed: float = 0.3
 var _anim: float = 0.0
+var _talking: float = 0.0
 var _parts: Dictionary = {}
 
 
@@ -49,6 +50,10 @@ func role_title() -> String:
 
 func interaction_prompt() -> String:
 	return "[E] Говорить · %s (%s)" % [display_name, role_title()]
+
+
+func talk() -> void:
+	_talking = 2.2
 
 
 func _build_visual(cloth_color: Color) -> void:
@@ -97,6 +102,7 @@ func _tick(delta: float) -> void:
 		return
 	_phase += delta * _speed
 	_anim += delta * 4.0
+	_talking = maxf(0.0, _talking - delta)
 	var x: float = home.x + cos(_phase) * _radius
 	var z: float = home.z + sin(_phase) * _radius
 	position = Vector3(x, terrain.sample_height(x, z), z)
@@ -108,4 +114,12 @@ func _tick(delta: float) -> void:
 	_parts["leg_r"].rotation.x = -swing
 	_parts["arm_l"].rotation.x = -swing * 0.7
 	_parts["arm_r"].rotation.x = swing * 0.7
+	if _talking > 0.0:
+		var gesture: float = sin(_anim * 5.0)
+		_parts["arm_r"].rotation.x = -0.9 + gesture * 0.35
+		_parts["arm_r"].rotation.z = gesture * 0.35
+		_parts["head"].rotation.y = gesture * 0.25
+	else:
+		_parts["arm_r"].rotation.z = 0.0
+		_parts["head"].rotation.y = 0.0
 	_parts["root"].position.y = absf(sin(_anim * 2.0)) * 0.025

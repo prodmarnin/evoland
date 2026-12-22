@@ -17,6 +17,7 @@ const MAX_PITCH: float = 1.15
 const MIN_DISTANCE: float = 3.6
 const MAX_DISTANCE: float = 14.0
 const ATTACK_COOLDOWN: float = 0.45
+const GATHER_TIME: float = 0.35
 const STEP_HEIGHT: float = 0.85
 const CAMERA_HEIGHT: float = 1.55
 const WORLD_LIMIT: float = 8192.0
@@ -36,6 +37,7 @@ var facing: float = 0.0
 var vertical_offset: float = 0.0
 var vertical_velocity: float = 0.0
 var attack_timer: float = 0.0
+var gather_timer: float = 0.0
 var walk_phase: float = 0.0
 var is_moving: bool = false
 var is_running: bool = false
@@ -278,6 +280,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key_event: InputEventKey = event
 		var key: int = key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
 		if key == KEY_E:
+			gather_timer = GATHER_TIME
 			interact_requested.emit()
 
 
@@ -286,6 +289,7 @@ func _process(delta: float) -> void:
 		return
 	_anim_time += delta
 	attack_timer = maxf(0.0, attack_timer - delta)
+	gather_timer = maxf(0.0, gather_timer - delta)
 	_hit_timer = maxf(0.0, _hit_timer - delta)
 	_update_animation(delta)
 	_update_camera()
@@ -344,13 +348,36 @@ func _update_animation(delta: float) -> void:
 	var swing: float = 0.0
 	if is_moving:
 		swing = sin(walk_phase) * (0.72 if is_running else 0.50)
-	_parts["leg_l"].rotation.x = swing
-	_parts["leg_r"].rotation.x = -swing
-	_parts["arm_l"].rotation.x = -swing * 0.8
-	var arm_r_swing: float = swing * 0.8
-	if attack_timer > ATTACK_COOLDOWN - 0.20:
-		arm_r_swing = -1.5
-	_parts["arm_r"].rotation.x = arm_r_swing
+	var airborne: float = clampf(vertical_offset / 0.6, 0.0, 1.0)
+	# Ноги: шаг на земле, поджаты в прыжке.
+	_parts["leg_l"].rotation.x = lerpf(swing, 0.55, airborne)
+	_parts["leg_r"].rotation.x = lerpf(-swing, -0.35, airborne)
+	# Руки: шаг, замах атаки, взмах добычи.
+	var arm_l: float = -swing * 0.8
+	var arm_r: float = swing * 0.8
+	if attack_timer > 0.0:
+		var p: float = 1.0 - attack_timer / ATTACK_COOLDOWN
+		if p < 0.30:
+			arm_r = lerpf(arm_r, 1.4, p / 0.30)
+		elif p < 0.62:
+			arm_r = lerpf(1.4, -1.8, (p - 0.30) / 0.32)
+		else:
+			arm_r = lerpf(-1.8, arm_r, (p - 0.62) / 0.38)
+	if gather_timer > 0.0:
+		arm_r = -sin((1.0 - gather_timer / GATHER_TIME) * PI) * 1.5
+	_parts["arm_l"].rotation.x = lerpf(arm_l, -0.6, airborne)
+	_parts["arm_r"].rotation.x = lerpf(arm_r, -0.6, airborne)
+	# Корпус: наклон на бегу и от удара, дыхание в покое.
+	var torso: MeshInstance3D = _parts["torso"]
+	var lean: float = 0.10 if (is_running and is_moving) else 0.0
+	if _hit_timer > 0.0:
+		lean -= 0.35 * (_hit_timer / 0.30)
+	torso.rotation.x = lerpf(torso.rotation.x, lean, minf(1.0, delta * 10.0))
+	var breath: float = sin(_anim_time * 2.0) * 0.02
+	torso.scale = Vector3(1.0, 1.0 + breath, 1.0)
+	# Голова: кивок на шаге, лёгкое дыхание в покое.
+	_parts["head"].rotation.x = sin(walk_phase * 2.0) * 0.05 if is_moving \
+		else sin(_anim_time * 1.6) * 0.03
 	var bob: float = absf(sin(walk_phase * 2.0)) * 0.035 if is_moving else sin(_anim_time * 1.8) * 0.008
 	_parts["root"].position.y = bob
 	_parts["root"].rotation.y = facing

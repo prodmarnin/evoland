@@ -121,6 +121,7 @@ func rebuild(evolution: EvolutionEngine) -> void:
 			var group := Node3D.new()
 			group.name = "Group_%s_%d" % [str(sid), gi]
 			_root.add_child(group)
+			var animals: Array[Node3D] = []
 			for ai in range(ANIMALS_PER_GROUP):
 				var a_seed: int = _hash3(seed_int, ai, cell_index, 7)
 				var ox: float = (float(a_seed % 100) / 100.0 - 0.5) * 3.0
@@ -129,11 +130,13 @@ func rebuild(evolution: EvolutionEngine) -> void:
 				animal.position = Vector3(ox, 0.0, oz)
 				animal.rotation.y = float(a_seed % 360) / 57.3
 				group.add_child(animal)
+				animals.append(animal)
 			var base_x: float = center.x + float((seed_int % 9) - 4) * 0.4
 			var base_z: float = center.z + float(((seed_int / 9) % 9) - 4) * 0.4
 			group.position = Vector3(base_x, terrain.sample_height(base_x, base_z), base_z)
 			_groups.append({
 				"node": group,
+				"animals": animals,
 				"base": Vector2(base_x, base_z),
 				"phase": float(seed_int % 628) / 100.0,
 				"radius": 1.6 + float((seed_int / 5) % 16) / 10.0,
@@ -162,13 +165,19 @@ func _build_animal(role: String, genome: Dictionary, sapient: bool, seed_int: in
 	body.position = Vector3(0.0, 0.95, 0.0)
 	body.material_override = mat
 	root.add_child(body)
+	var legs: Array[Node3D] = []
 	for lx in [-1.0, 1.0]:
 		for lz in [-1.0, 1.0]:
-			var leg := MeshInstance3D.new()
-			leg.mesh = _box_mesh(Vector3(0.16, 0.62, 0.16))
-			leg.position = Vector3(lx * 0.28, 0.31, lz * 0.40 * body_len)
-			leg.material_override = mat
+			var leg := Node3D.new()
+			leg.position = Vector3(lx * 0.28, 0.62, lz * 0.40 * body_len)
 			root.add_child(leg)
+			var leg_mesh := MeshInstance3D.new()
+			leg_mesh.mesh = _box_mesh(Vector3(0.16, 0.62, 0.16))
+			leg_mesh.position = Vector3(0.0, -0.31, 0.0)
+			leg_mesh.material_override = mat
+			leg.add_child(leg_mesh)
+			legs.append(leg)
+	root.set_meta("legs", legs)
 	var head := MeshInstance3D.new()
 	head.mesh = _box_mesh(Vector3(0.50, 0.45, 0.50) if not is_predator else Vector3(0.46, 0.42, 0.50))
 	head.position = Vector3(0.0, 1.28 if not is_predator else 1.20, 0.88 * body_len * 0.72)
@@ -222,6 +231,16 @@ func _process(delta: float) -> void:
 		var dz: float = cos(phase) * radius
 		if absf(dx) + absf(dz) > 0.0001:
 			node.rotation.y = atan2(dx, dz)
+		var animals: Array = entry.get("animals", [])
+		var gait: float = sin(phase * 6.0) * 0.5
+		for ai in range(animals.size()):
+			var animal: Node3D = animals[ai]
+			if not is_instance_valid(animal):
+				continue
+			var legs: Array = animal.get_meta("legs", [])
+			for li in range(legs.size()):
+				var leg: Node3D = legs[li]
+				leg.rotation.x = (gait if li % 2 == 0 else -gait) * (1.0 + float(ai) * 0.2)
 
 
 func get_group_count() -> int:

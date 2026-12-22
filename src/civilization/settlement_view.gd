@@ -15,6 +15,9 @@ var settlement_id: StringName = &""
 var _houses: Array[Node3D] = []
 var _label: Label3D = null
 var _flag_mat: StandardMaterial3D = null
+var _flag_node: MeshInstance3D = null
+var _warm_light: OmniLight3D = null
+var _wave: float = 0.0
 var _wall_stone: StandardMaterial3D = null
 var _wall_planks: StandardMaterial3D = null
 var _wall_timber: StandardMaterial3D = null
@@ -104,7 +107,7 @@ func _build_cluster(settlement: Dictionary) -> void:
 	_make_cylinder(hall, "Tower", 0.72, 0.86, 4.4, Vector3(-1.9, center_h + 2.2, 0.9), _wall_stone, 8)
 	_make_cylinder(hall, "TowerRoof", 0.02, 1.15, 1.9, Vector3(-1.9, center_h + 4.4 + 0.95, 0.9), _roof_mat, 8)
 	_make_cylinder(hall, "FlagPole", 0.055, 0.07, 4.6, Vector3(-1.9, center_h + 7.1, 0.9), _flag_mat, 6)
-	_make_box(hall, "Flag", Vector3(1.05, 0.62, 0.07), Vector3(-1.32, center_h + 8.8, 0.9), _flag_mat)
+	_flag_node = _make_box(hall, "Flag", Vector3(1.05, 0.62, 0.07), Vector3(-1.32, center_h + 8.8, 0.9), _flag_mat)
 	_houses.append(hall)
 	# Остальные дома по спирали вокруг центра.
 	for i in range(1, MAX_HOUSES):
@@ -149,6 +152,16 @@ func _build_cluster(settlement: Dictionary) -> void:
 	light.omni_attenuation = 1.4
 	light.position = Vector3(0.0, center_h + 4.5, 0.0)
 	add_child(light)
+	_warm_light = light
+
+
+func _process(delta: float) -> void:
+	_wave += delta
+	if _flag_node != null:
+		_flag_node.rotation.z = sin(_wave * 2.6) * 0.12
+		_flag_node.scale.x = 1.0 + sin(_wave * 5.2) * 0.08
+	if _warm_light != null:
+		_warm_light.light_energy = 0.80 + sin(_wave * 3.1) * 0.05
 
 
 func update(settlement: Dictionary, state: Dictionary, state_index: int) -> void:

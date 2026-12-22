@@ -59,7 +59,7 @@ static func build(parent: Node3D, skin: Material, cloth: Material, accent: Mater
 	parent.add_child(root)
 
 	add_box(root, "Hips", Vector3(0.34, 0.18, 0.22), Vector3(0.0, 0.84, 0.0), cloth)
-	add_box(root, "Torso", Vector3(0.46, 0.52, 0.28), Vector3(0.0, 1.16, 0.0), cloth)
+	var torso := add_box(root, "Torso", Vector3(0.46, 0.52, 0.28), Vector3(0.0, 1.16, 0.0), cloth)
 	add_box(root, "Belt", Vector3(0.40, 0.08, 0.25), Vector3(0.0, 0.90, 0.0), accent)
 	add_box(root, "Collar", Vector3(0.30, 0.07, 0.22), Vector3(0.0, 1.44, 0.0), accent)
 	add_box(root, "Neck", Vector3(0.12, 0.10, 0.12), Vector3(0.0, 1.50, 0.0), skin)
@@ -102,6 +102,6 @@ static func build(parent: Node3D, skin: Material, cloth: Material, accent: Mater
 	add_box(leg_r, "FootR", Vector3(0.14, 0.10, 0.24), Vector3(0.0, -0.72, 0.04), dark)
 
 	return {
-		"root": root, "head": head,
+		"root": root, "head": head, "torso": torso,
 		"arm_l": arm_l, "arm_r": arm_r, "leg_l": leg_l, "leg_r": leg_r,
 	}

@@ -771,6 +771,7 @@ func _on_hero_interact() -> void:
 func _talk_to(villager: Villager) -> void:
 	if villager == null or hero_state == null or hero_hud == null:
 		return
+	villager.talk()
 	match villager.role:
 		&"elder":
 			if hero_state.quest_stage == HeroState.QUEST_NONE:

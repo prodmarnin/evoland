@@ -27,8 +27,11 @@ var attack_cooldown: float = 0.0
 var _phase: float = 0.0
 var _anim: float = 0.0
 var _hit_timer: float = 0.0
+var _lunge: float = 0.0
 var _legs: Array[Node3D] = []
 var _body: Node3D = null
+var _head: MeshInstance3D = null
+var _tail: MeshInstance3D = null
 
 
 func setup(p_terrain: StrategyTerrain, p_home: Vector3, p_hero: HeroController, seed_int: int) -> void:
@@ -90,9 +93,9 @@ func _build_visual() -> void:
 	var torso := HumanoidBuilder.add_box(_body, "Torso", Vector3(0.90, 0.70, 1.30),
 		Vector3(0.0, 0.85, 0.0), fur)
 	torso.rotation_degrees = Vector3.ZERO
-	var head := HumanoidBuilder.add_box(_body, "Head", Vector3(0.50, 0.44, 0.52),
+	_head = HumanoidBuilder.add_box(_body, "Head", Vector3(0.50, 0.44, 0.52),
 		Vector3(0.0, 1.02, 0.82), fur)
-	head.rotation_degrees = Vector3.ZERO
+	_head.rotation_degrees = Vector3.ZERO
 	HumanoidBuilder.add_box(_body, "Snout", Vector3(0.20, 0.16, 0.30),
 		Vector3(0.0, 0.98, 1.12), fur)
 	HumanoidBuilder.add_box(_body, "EyeL", Vector3(0.05, 0.04, 0.03),
@@ -103,9 +106,9 @@ func _build_visual() -> void:
 		var ear := HumanoidBuilder.add_box(_body, "Ear", Vector3(0.12, 0.26, 0.10),
 			Vector3(sx * 0.16, 1.28, 0.80), fur)
 		ear.rotation_degrees = Vector3(0.0, 0.0, sx * -14.0)
-	var tail := HumanoidBuilder.add_box(_body, "Tail", Vector3(0.12, 0.12, 0.60),
+	_tail = HumanoidBuilder.add_box(_body, "Tail", Vector3(0.12, 0.12, 0.60),
 		Vector3(0.0, 0.98, -0.78), fur)
-	tail.rotation_degrees = Vector3(-58.0, 0.0, 0.0)
+	_tail.rotation_degrees = Vector3(-58.0, 0.0, 0.0)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var leg := Node3D.new()
@@ -141,6 +144,7 @@ func _process(delta: float) -> void:
 			position.z += step.z
 		elif attack_cooldown <= 0.0:
 			attack_cooldown = ATTACK_COOLDOWN
+			_lunge = 1.0
 			attacked_hero.emit(DAMAGE)
 		if distance > 0.001:
 			rotation.y = lerp_angle(rotation.y, atan2(to_hero.x, to_hero.z), minf(1.0, delta * 8.0))
@@ -160,3 +164,12 @@ func _process(delta: float) -> void:
 	var swing: float = sin(_anim) * (0.65 if chasing else 0.30)
 	for i in range(_legs.size()):
 		_legs[i].rotation.x = swing if i % 2 == 0 else -swing
+	if _tail != null:
+		_tail.rotation.y = sin(_anim * 2.0) * 0.25
+	if _head != null:
+		_head.rotation.x = sin(_anim * 1.5) * 0.08
+	if _lunge > 0.0:
+		_lunge = maxf(0.0, _lunge - delta * 4.0)
+		_body.position.z = sin((1.0 - _lunge) * PI) * 0.30
+	else:
+		_body.position.z = 0.0
