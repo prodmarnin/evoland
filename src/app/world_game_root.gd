@@ -1,0 +1,798 @@
+class_name WorldGameRoot
+extends Node3D
+# Точка входа нового EVOLAND — «Живой мир»: стилизованная 3D-карта с высотным
+# ландшафтом, текстурами, низкополигональными поселениями и фауной, обзорная
+# камера и стратегический HUD. Воксельных блоков, копания и крафта нет.
+
+const DEFAULT_SEED: int = 20261221
+const DEFAULT_START_MONTHS: int = 180
+const SAVE_PATH: String = "user://saves/evoland_living_world.json"
+const TIME_SCALES: Array[int] = [1, 10, 100, 1000, 10000, 100000]
+const DEFAULT_TIME_SCALE_INDEX: int = 3
+const MAX_MONTH_STEPS_PER_FRAME: int = 2
+
+var macro_world: MacroWorld = null
+var world_sim: WorldSimulation = null
+var evolution: EvolutionEngine = null
+var civilization: CivilizationEngine = null
+var clock: SimulationClock = null
+var terrain: StrategyTerrain = null
+var settlement_layer: Node3D = null
+var fauna: FaunaView = null
+var camera_rig: StrategyCamera = null
+var hud: StrategyHud = null
+var state_panel: StatePanel = null
+var state_panel_open: bool = false
+var sun: DirectionalLight3D = null
+var world_env: WorldEnvironment = null
+
+var _sky_material: ProceduralSkyMaterial = null
+var _settlement_views: Dictionary = {}
+var _selected_cell: Vector2i = Vector2i(-1, -1)
+var _chronicle: Array[String] = []
+var _seed: int = DEFAULT_SEED
+var _start_months: int = DEFAULT_START_MONTHS
+var _time_scale_index: int = DEFAULT_TIME_SCALE_INDEX
+var _time_accumulator: float = 0.0
+var _paused: bool = false
+var _weather: Dictionary = {}
+var _weather_cell: Vector2i = Vector2i(-999999, -999999)
+var _weather_day: int = -1
+var _hud_timer: float = 0.0
+var _fauna_month: int = -999999
+var _last_evo_event_key: String = ""
+var _last_civ_event_key: String = ""
+var _save_path: String = SAVE_PATH
+
+
+func _ready() -> void:
+	_seed = _parse_seed()
+	_start_months = _parse_months()
+	clock = SimulationClock.new()
+	_create_environment()
+	_build_fresh_world(_seed, _start_months)
+	_create_camera()
+	_create_hud()
+	_refresh_weather(true)
+	_update_environment()
+	_refresh_hud()
+	print("EVOLAND living world ready: seed=%d, months=%d, species=%d, states=%d, settlements=%d" % [
+		_seed, evolution.month_index, evolution.order.size(),
+		civilization.state_order.size(), civilization.settlements.size(),
+	])
+
+
+func _parse_seed() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			var parsed: int = int(arg.substr(7))
+			if parsed != 0:
+				return parsed
+	return DEFAULT_SEED
+
+
+func _parse_months() -> int:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--months="):
+			var parsed: int = int(arg.substr(9))
+			if parsed >= 0:
+				return parsed
+	return DEFAULT_START_MONTHS
+
+
+func _current_scale() -> int:
+	return TIME_SCALES[clampi(_time_scale_index, 0, TIME_SCALES.size() - 1)]
+
+
+func _create_environment() -> void:
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 340.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	add_child(sun)
+	var env := Environment.new()
+	_sky_material = ProceduralSkyMaterial.new()
+	_sky_material.sky_top_color = Color(0.14, 0.36, 0.72)
+	_sky_material.sky_horizon_color = Color(0.62, 0.78, 0.92)
+	_sky_material.sky_curve = 0.12
+	_sky_material.ground_bottom_color = Color(0.05, 0.07, 0.09)
+	_sky_material.ground_horizon_color = Color(0.40, 0.50, 0.60)
+	_sky_material.ground_curve = 0.08
+	_sky_material.sun_angle_max = 22.0
+	_sky_material.sun_curve = 0.12
+	var sky := Sky.new()
+	sky.sky_material = _sky_material
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.70, 0.78, 0.88)
+	env.ambient_light_energy = 0.62
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.12
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.62, 0.74, 0.86)
+	env.fog_density = 0.0014
+	env.fog_sky_affect = 0.25
+	env.fog_aerial_perspective = 0.45
+	env.glow_enabled = true
+	env.glow_intensity = 0.18
+	env.glow_strength = 0.85
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.05
+	world_env = WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	world_env.environment = env
+	add_child(world_env)
+
+
+func _build_presentation_nodes() -> void:
+	if terrain != null and is_instance_valid(terrain):
+		remove_child(terrain)
+		terrain.queue_free()
+	if settlement_layer != null and is_instance_valid(settlement_layer):
+		remove_child(settlement_layer)
+		settlement_layer.queue_free()
+	if fauna != null and is_instance_valid(fauna):
+		remove_child(fauna)
+		fauna.queue_free()
+	_settlement_views.clear()
+	terrain = StrategyTerrain.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
+	terrain.build(macro_world)
+	settlement_layer = Node3D.new()
+	settlement_layer.name = "Settlements"
+	add_child(settlement_layer)
+	fauna = FaunaView.new()
+	fauna.name = "Fauna"
+	add_child(fauna)
+	fauna.setup(terrain, macro_world)
+
+
+func _build_fresh_world(world_seed: int, start_months: int) -> void:
+	_seed = world_seed
+	macro_world = MacroWorld.new(world_seed)
+	world_sim = WorldSimulation.new(world_seed, macro_world)
+	evolution = world_sim.evolution
+	civilization = world_sim.civilization
+	clock = SimulationClock.new()
+	clock.advance_days(start_months * 30)
+	clock.advance_micro(9600)
+	_build_presentation_nodes()
+	for i in range(start_months):
+		world_sim.tick_month()
+	_chronicle.clear()
+	_seed_chronicle()
+	_last_evo_event_key = _last_event_key_of(evolution.events)
+	_last_civ_event_key = _last_event_key_of(civilization.events)
+	_weather_cell = Vector2i(-999999, -999999)
+	_weather_day = -1
+	_fauna_month = -999999
+	var spawn: Vector3i = macro_world.find_spawn()
+	_selected_cell = macro_world.cell_of(spawn.x, spawn.z)
+	if not macro_world.in_bounds_cell(_selected_cell):
+		_selected_cell = Vector2i(macro_world.grid_width / 2, macro_world.grid_height / 2)
+	_ensure_player_state()
+	_sync_settlements()
+	_sync_fauna()
+	_chronicle.append("Мир создан (seed %d)" % world_seed)
+
+
+func _create_camera() -> void:
+	camera_rig = StrategyCamera.new()
+	camera_rig.name = "StrategyCamera"
+	add_child(camera_rig)
+	camera_rig.setup(terrain)
+	if macro_world.in_bounds_cell(_selected_cell):
+		camera_rig.set_focus_cell(_selected_cell)
+	camera_rig.cell_selected.connect(_on_cell_selected)
+
+
+func _create_hud() -> void:
+	hud = StrategyHud.new()
+	hud.name = "HUD"
+	add_child(hud)
+	hud.setup(macro_world, evolution, civilization)
+	hud.pause_toggled.connect(_on_pause_toggled)
+	hud.speed_cycle_requested.connect(_on_speed_cycle)
+	hud.era_skip_requested.connect(_on_era_skip)
+	hud.state_panel_requested.connect(func() -> void: _set_state_panel_open(not state_panel_open))
+	hud.save_requested.connect(_save_game)
+	hud.load_requested.connect(_load_game)
+	hud.set_time_state(_paused, _current_scale())
+	hud.set_chronicle(_chronicle)
+	hud.set_selected_info(_selection_text())
+
+
+func _seed_chronicle() -> void:
+	var events: Array[Dictionary] = []
+	for event in evolution.events:
+		if int(event.get("month", 0)) >= maxi(1, evolution.month_index - 24):
+			var text: String = _format_evolution_event(event)
+			if text != "":
+				events.append({"month": int(event["month"]), "text": text})
+	for event in civilization.events:
+		if int(event.get("month", 0)) >= maxi(1, civilization.month_index - 24):
+			var text: String = _format_civ_event(event)
+			if text != "":
+				events.append({"month": int(event["month"]), "text": text})
+	events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["month"]) < int(b["month"]))
+	for i in range(maxi(0, events.size() - 8), events.size()):
+		_chronicle.append(str(events[i]["text"]))
+
+
+func _last_event_key_of(events: Array) -> String:
+	if events.is_empty():
+		return ""
+	return _event_key(events[events.size() - 1])
+
+
+func _event_key(event: Dictionary) -> String:
+	return "%d|%s|%s|%s|%s|%s" % [
+		int(event.get("month", 0)), str(event.get("type", "")),
+		str(event.get("species", "")), str(event.get("parent", "")),
+		str(event.get("state", "")), str(event.get("settlement", event.get("tech", event.get("partner", "")))),
+	]
+
+
+func _add_chronicle(text: String) -> void:
+	if text == "":
+		return
+	_chronicle.append(text)
+	while _chronicle.size() > 12:
+		_chronicle.pop_front()
+	if hud != null:
+		hud.set_chronicle(_chronicle)
+
+
+func _state_name(state_id_text: String) -> String:
+	var sid := StringName(state_id_text)
+	if civilization != null and civilization.states.has(sid):
+		return str(civilization.states[sid]["name"])
+	return state_id_text
+
+
+func _settlement_name(settlement_id_text: String) -> String:
+	if civilization != null:
+		for settlement in civilization.settlements:
+			if str(settlement["id"]) == settlement_id_text:
+				return str(settlement["name"])
+	return settlement_id_text
+
+
+func _format_evolution_event(event: Dictionary) -> String:
+	match str(event.get("type", "")):
+		"speciation":
+			var parent_id := StringName(str(event.get("parent", "")))
+			var child_id := StringName(str(event.get("species", "")))
+			var parent_name: String = str(evolution.species[parent_id]["name"]) if evolution.species.has(parent_id) else str(parent_id)
+			var child_name: String = str(evolution.species[child_id]["name"]) if evolution.species.has(child_id) else str(child_id)
+			return "Новый вид: %s (от %s)" % [child_name, parent_name]
+		"extinction":
+			var sid := StringName(str(event.get("species", "")))
+			var extinct_name: String = str(evolution.species[sid]["name"]) if evolution.species.has(sid) else str(sid)
+			return "Вымирание: %s" % extinct_name
+		"sapience":
+			var sap_id := StringName(str(event.get("species", "")))
+			var sap_name: String = str(evolution.species[sap_id]["name"]) if evolution.species.has(sap_id) else str(sap_id)
+			return "Разумность: %s" % sap_name
+	return ""
+
+
+func _format_civ_event(event: Dictionary) -> String:
+	match str(event.get("type", "")):
+		"state_founded":
+			return "Основано государство: %s" % _state_name(str(event.get("state", "")))
+		"settlement_founded":
+			return "Основано поселение: %s" % _settlement_name(str(event.get("settlement", "")))
+		"tech_unlocked":
+			var tech_id := StringName(str(event.get("tech", "")))
+			var tech_name: String = str(tech_id)
+			if civilization.tech != null:
+				var definition: Dictionary = civilization.tech.get_definition(tech_id)
+				if not definition.is_empty():
+					tech_name = str(definition["name"])
+			return "Технология: %s" % tech_name
+		"trade_agreement":
+			return "Торговое соглашение: %s ↔ %s" % [
+				_state_name(str(event.get("state", ""))), _state_name(str(event.get("partner", "")))]
+		"war_declared":
+			return "Война: %s против %s" % [
+				_state_name(str(event.get("attacker", ""))), _state_name(str(event.get("defender", "")))]
+		"battle":
+			return "Битва: %s против %s (потери %d/%d)" % [
+				_state_name(str(event.get("attacker", ""))), _state_name(str(event.get("defender", ""))),
+				int(event.get("loss_attacker", 0)), int(event.get("loss_defender", 0))]
+		"peace_signed":
+			return "Мир: победитель %s, дань %.1f" % [
+				_state_name(str(event.get("winner", ""))), float(event.get("tribute", 0.0))]
+	return ""
+
+
+func _collect_new_events() -> void:
+	if evolution != null and not evolution.events.is_empty():
+		var ev: Dictionary = evolution.events[evolution.events.size() - 1]
+		var ev_key: String = _event_key(ev)
+		if ev_key != _last_evo_event_key:
+			_last_evo_event_key = ev_key
+			if int(ev.get("month", -1)) == evolution.month_index:
+				_add_chronicle(_format_evolution_event(ev))
+	if civilization != null and not civilization.events.is_empty():
+		var cev: Dictionary = civilization.events[civilization.events.size() - 1]
+		var ckey: String = _event_key(cev)
+		if ckey != _last_civ_event_key:
+			_last_civ_event_key = ckey
+			if int(cev.get("month", -1)) == civilization.month_index:
+				_add_chronicle(_format_civ_event(cev))
+
+
+func _ensure_player_state() -> void:
+	if civilization == null or civilization.state_order.is_empty():
+		return
+	if civilization.player_state_id == &"" or not civilization.states.has(civilization.player_state_id):
+		civilization.set_player_state(civilization.state_order[0])
+	if state_panel != null:
+		state_panel.state_id = civilization.player_state_id
+
+
+func _sync_settlements() -> void:
+	if civilization == null or terrain == null or settlement_layer == null:
+		return
+	for settlement in civilization.settlements:
+		var sid: StringName = settlement["id"]
+		var state_id: StringName = settlement["state_id"]
+		var state: Dictionary = civilization.states.get(state_id, {})
+		var state_index: int = civilization.state_order.find(state_id)
+		if not _settlement_views.has(sid):
+			var view := SettlementView.new()
+			view.name = "Settlement_%s" % str(sid)
+			settlement_layer.add_child(view)
+			view.setup(terrain, settlement, state, maxi(state_index, 0))
+			_settlement_views[sid] = view
+		else:
+			var view: SettlementView = _settlement_views[sid]
+			view.update(settlement, state, maxi(state_index, 0))
+
+
+func _sync_fauna() -> void:
+	if fauna != null and evolution != null:
+		fauna.rebuild(evolution)
+		_fauna_month = evolution.month_index
+
+
+func _on_cell_selected(cell: Vector2i) -> void:
+	if not macro_world.in_bounds_cell(cell):
+		return
+	_selected_cell = cell
+	if hud != null:
+		hud.set_selected_info(_selection_text())
+
+
+func _selection_text() -> String:
+	if macro_world == null or not macro_world.in_bounds_cell(_selected_cell):
+		return "Клетка не выбрана"
+	var region: Dictionary = macro_world.get_region(_selected_cell)
+	var biome := StringName(str(region.get("biome", &"")))
+	var biome_ru: String = str(StrategyHud.BIOME_RU.get(biome, str(biome)))
+	var temp_c: int = int(round(lerpf(-25.0, 40.0, float(region.get("temperature", 0.5)))))
+	var moist: int = int(round(float(region.get("moisture", 0.5)) * 100.0))
+	var river_text: String = " · река" if bool(region.get("river", false)) else ""
+	var lines: Array[String] = [
+		"КЛЕТКА %d, %d · %s" % [_selected_cell.x, _selected_cell.y, biome_ru],
+		"Высота %d · %d°C · влажность %d%%%s" % [int(region.get("height", 0)), temp_c, moist, river_text],
+	]
+	var found_settlement := false
+	if civilization != null:
+		for settlement in civilization.settlements:
+			if settlement["cell"] == _selected_cell:
+				found_settlement = true
+				var state: Dictionary = civilization.states.get(settlement["state_id"], {})
+				lines.append("Поселение: %s" % str(settlement["name"]))
+				lines.append("Государство: %s · население %d" % [
+					str(state.get("name", "—")), int(settlement["population"])])
+				break
+	if not found_settlement:
+		lines.append("Государство: —")
+	if evolution != null:
+		var idx: int = macro_world.cell_index(_selected_cell)
+		var species_lines: Array[String] = []
+		for sid in evolution.order:
+			var sp: Dictionary = evolution.species[sid]
+			if bool(sp["extinct"]):
+				continue
+			var pop: PackedInt32Array = sp["population"]
+			if pop[idx] > 0:
+				var mark: String = " (разумный)" if bool(sp["sapient"]) else ""
+				species_lines.append("%s%s — %d" % [str(sp["name"]), mark, pop[idx]])
+		lines.append("Жизнь: " + ("; ".join(species_lines) if not species_lines.is_empty() else "—"))
+	return "\n".join(lines)
+
+
+func _refresh_weather(force: bool = false) -> void:
+	if clock == null or macro_world == null:
+		return
+	var cell: Vector2i = _selected_cell
+	if camera_rig != null and terrain != null:
+		var cam_cell: Vector2i = terrain.world_to_cell(camera_rig.focus.x, camera_rig.focus.y)
+		if cam_cell.x >= 0:
+			cell = cam_cell
+	if not macro_world.in_bounds_cell(cell):
+		return
+	var day: int = clock.day()
+	if not force and cell == _weather_cell and day == _weather_day and not _weather.is_empty():
+		return
+	_weather_cell = cell
+	_weather_day = day
+	_weather = WeatherSystem.weather_at(_seed, day, cell, macro_world)
+
+
+func _update_environment() -> void:
+	if world_env == null or sun == null:
+		return
+	# Свет карты всегда дневной и читаемый (без мерцания суток на высоких скоростях);
+	# погода меняет облачность, туман и энергию солнца.
+	sun.rotation_degrees = Vector3(-54.0, 35.0, 0.0)
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	var precip: float = clampf(float(_weather.get("precipitation", 0.0)), 0.0, 1.0)
+	var kind := StringName(str(_weather.get("kind", &"clear")))
+	var overcast: float = clampf(precip * 0.9, 0.0, 0.65)
+	sun.light_energy = 1.22 * (1.0 - overcast * 0.5)
+	var env: Environment = world_env.environment
+	if env == null:
+		return
+	var sky_top := Color(0.17, 0.42, 0.78)
+	var sky_horizon := Color(0.64, 0.80, 0.94)
+	if overcast > 0.0:
+		var cloud_top := Color(0.32, 0.37, 0.44) if kind != &"snow" else Color(0.60, 0.64, 0.70)
+		var cloud_horizon := Color(0.55, 0.60, 0.66) if kind != &"snow" else Color(0.78, 0.82, 0.88)
+		sky_top = sky_top.lerp(cloud_top, overcast)
+		sky_horizon = sky_horizon.lerp(cloud_horizon, overcast)
+	if _sky_material != null:
+		_sky_material.sky_top_color = sky_top
+		_sky_material.sky_horizon_color = sky_horizon
+		_sky_material.ground_horizon_color = sky_horizon.darkened(0.32)
+		_sky_material.ground_bottom_color = Color(0.10, 0.13, 0.15)
+	env.fog_light_color = sky_horizon.lerp(Color(0.68, 0.78, 0.88), 0.25)
+	env.ambient_light_energy = 0.72 - overcast * 0.16
+	env.ambient_light_color = Color(0.78, 0.84, 0.92)
+
+
+func _refresh_hud() -> void:
+	if hud == null:
+		return
+	hud.set_datetime(clock, _weather)
+	hud.refresh_biosphere()
+	hud.set_time_state(_paused, _current_scale())
+	hud.set_selected_info(_selection_text())
+
+
+func _process(delta: float) -> void:
+	if clock != null and not _paused:
+		_time_accumulator += delta * float(SimulationClock.MICRO_HZ) * float(_current_scale())
+		var steps: int = int(floor(_time_accumulator))
+		if steps > 0:
+			_time_accumulator -= float(steps)
+			clock.advance_micro(steps)
+	_update_months(MAX_MONTH_STEPS_PER_FRAME)
+	_refresh_weather()
+	_update_environment()
+	_hud_timer += delta
+	if _hud_timer >= 0.15:
+		_hud_timer = 0.0
+		_refresh_hud()
+
+
+func _update_months(max_steps: int) -> void:
+	if clock == null or world_sim == null:
+		return
+	var target_month: int = clock.day() / 30
+	var steps: int = 0
+	while evolution.month_index < target_month and steps < max_steps:
+		world_sim.tick_month()
+		steps += 1
+		_collect_new_events()
+	if steps > 0:
+		_ensure_player_state()
+		_sync_settlements()
+		if evolution.month_index - _fauna_month >= 6:
+			_sync_fauna()
+		if state_panel_open and state_panel != null:
+			state_panel.refresh()
+		_refresh_hud()
+
+
+func _advance_years(years: int) -> void:
+	if world_sim == null or clock == null:
+		return
+	var months: int = years * 12
+	clock.advance_days(months * 30)
+	for i in range(months):
+		world_sim.tick_month()
+		_collect_new_events()
+	_ensure_player_state()
+	_sync_settlements()
+	_sync_fauna()
+	if state_panel_open and state_panel != null:
+		state_panel.refresh()
+	_refresh_weather(true)
+	_update_environment()
+	_refresh_hud()
+	if hud != null:
+		hud.show_status("Прошло %d лет: %s" % [years, _world_summary()])
+
+
+func _world_summary() -> String:
+	var states: int = civilization.state_order.size() if civilization != null else 0
+	var settlements: int = civilization.settlements.size() if civilization != null else 0
+	return "государств %d, поселений %d, видов %d" % [states, settlements, evolution.order.size() if evolution != null else 0]
+
+
+func _input_key(event: InputEvent) -> int:
+	if event is InputEventKey:
+		var key_event: InputEventKey = event
+		return key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
+	return 0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key: int = _input_key(event)
+	if key == KEY_G:
+		_set_state_panel_open(not state_panel_open)
+		return
+	if state_panel_open:
+		if key == KEY_ESCAPE:
+			_set_state_panel_open(false)
+		return
+	match key:
+		KEY_T:
+			_on_speed_cycle()
+		KEY_SPACE:
+			_on_pause_toggled()
+		KEY_ESCAPE:
+			if state_panel_open:
+				_set_state_panel_open(false)
+		KEY_F5:
+			_save_game()
+		KEY_F9:
+			_load_game()
+
+
+func _on_pause_toggled() -> void:
+	_paused = not _paused
+	if hud != null:
+		hud.set_time_state(_paused, _current_scale())
+		hud.show_status("Пауза" if _paused else "Симуляция продолжена")
+
+
+func _on_speed_cycle() -> void:
+	_time_scale_index = (_time_scale_index + 1) % TIME_SCALES.size()
+	if hud != null:
+		hud.set_time_state(_paused, _current_scale())
+		hud.show_status("Скорость времени: %d×" % _current_scale())
+
+
+func _on_era_skip() -> void:
+	_advance_years(10)
+
+
+func _set_state_panel_open(open: bool) -> void:
+	if open and civilization == null:
+		return
+	state_panel_open = open
+	if camera_rig != null:
+		camera_rig.input_blocked = open
+	if open:
+		if state_panel == null:
+			state_panel = StatePanel.new()
+			state_panel.name = "StatePanel"
+			add_child(state_panel)
+			_connect_state_panel()
+		_ensure_player_state()
+		state_panel.setup(civilization, macro_world, civilization.player_state_id)
+		state_panel.visible = true
+	else:
+		if state_panel != null:
+			state_panel.visible = false
+
+
+func _connect_state_panel() -> void:
+	state_panel.close_requested.connect(func() -> void: _set_state_panel_open(false))
+	state_panel.tax_change_requested.connect(_on_panel_tax_change)
+	state_panel.law_toggle_requested.connect(_on_panel_law_toggle)
+	state_panel.research_requested.connect(_on_panel_research)
+	state_panel.trade_requested.connect(_on_panel_trade)
+	state_panel.war_requested.connect(_on_panel_war)
+	state_panel.peace_requested.connect(_on_panel_peace)
+	state_panel.recruit_requested.connect(_on_panel_recruit)
+	state_panel.army_step_requested.connect(_on_panel_army_step)
+	state_panel.state_selected.connect(_on_panel_state_selected)
+
+
+func _refresh_panel_and_hud() -> void:
+	if state_panel != null and state_panel_open:
+		state_panel.refresh()
+	_refresh_hud()
+
+
+func _on_panel_tax_change(p_state_id: StringName, delta: float) -> void:
+	if civilization == null or not civilization.states.has(p_state_id):
+		return
+	var rate: float = float(civilization.states[p_state_id]["tax_rate"])
+	var new_rate: float = clampf(rate + delta, 0.0, 0.5)
+	if civilization.set_tax_rate(p_state_id, new_rate) and hud != null:
+		hud.show_status("Ставка налога: %d%%" % int(round(new_rate * 100.0)))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_law_toggle(p_state_id: StringName, law_id: StringName) -> void:
+	if civilization != null and civilization.toggle_law(p_state_id, law_id) and hud != null:
+		hud.show_status("Закон изменён: %s" % str(law_id))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_research(p_state_id: StringName, tech_id: StringName) -> void:
+	if civilization != null and civilization.set_research(p_state_id, tech_id) and hud != null:
+		hud.show_status("Исследование: %s" % str(tech_id))
+	_refresh_panel_and_hud()
+
+
+func _on_panel_trade(p_state_id: StringName, target_id: StringName) -> void:
+	var ok: bool = civilization != null and civilization.propose_trade(p_state_id, target_id)
+	if hud != null:
+		hud.show_status("Торговое соглашение заключено" if ok else "Отказ: нужны хорошие отношения и мир")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_war(p_state_id: StringName, target_id: StringName) -> void:
+	var ok: bool = civilization != null and civilization.declare_war(p_state_id, target_id)
+	if hud != null:
+		hud.show_status("Война объявлена" if ok else "Война невозможна")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_peace(p_state_id: StringName, target_id: StringName) -> void:
+	var ok: bool = civilization != null and civilization.propose_peace(p_state_id, target_id)
+	if hud != null:
+		hud.show_status("Мир заключён" if ok else "Мир отклонён")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_recruit(p_state_id: StringName) -> void:
+	var ok: bool = civilization != null and civilization.recruit_army(p_state_id, 5)
+	if hud != null:
+		hud.show_status("Нанято 5 солдат" if ok else "Недостаточно казны для найма")
+	_refresh_panel_and_hud()
+
+
+func _settlement_cell_by_id(settlement_id: StringName) -> Vector2i:
+	if civilization == null:
+		return Vector2i(-1, -1)
+	for settlement in civilization.settlements:
+		if settlement["id"] == settlement_id:
+			return settlement["cell"]
+	return Vector2i(-1, -1)
+
+
+func _on_panel_army_step(p_state_id: StringName) -> void:
+	if civilization == null or not civilization.states.has(p_state_id):
+		return
+	var state: Dictionary = civilization.states[p_state_id]
+	var target_cell := Vector2i(-1, -1)
+	if not (state["wars"] as Array).is_empty():
+		var enemy_id := StringName(str(state["wars"][0]))
+		if civilization.states.has(enemy_id):
+			target_cell = _settlement_cell_by_id(civilization.states[enemy_id]["capital_settlement"])
+	else:
+		for sid in civilization.state_order:
+			if sid != p_state_id:
+				target_cell = _settlement_cell_by_id(civilization.states[sid]["capital_settlement"])
+				break
+	var ok: bool = target_cell.x >= 0 and civilization.army_step_toward(p_state_id, target_cell)
+	if hud != null:
+		hud.show_status("Армия продвинулась" if ok else "Армия не может шагнуть к цели")
+	_refresh_panel_and_hud()
+
+
+func _on_panel_state_selected(p_state_id: StringName) -> void:
+	if civilization != null and civilization.set_player_state(p_state_id):
+		if state_panel != null:
+			state_panel.state_id = p_state_id
+		if hud != null:
+			hud.show_status("Выбрано государство: %s" % str(civilization.states[p_state_id]["name"]))
+	_refresh_panel_and_hud()
+
+
+func _save_game() -> void:
+	if macro_world == null or clock == null or evolution == null or civilization == null:
+		return
+	var camera_state: Dictionary = camera_rig.get_state() if camera_rig != null else {}
+	var data: Dictionary = StrategySaveManager.build_state(
+		macro_world, clock, evolution, civilization, camera_state, _selected_cell)
+	var error: Error = StrategySaveManager.save_atomic(_save_path, data)
+	if hud != null:
+		hud.show_status("Сохранено: %s" % _save_path if error == OK else "Ошибка сохранения: код %d" % error)
+
+
+func _load_game() -> void:
+	var loaded: Dictionary = StrategySaveManager.load_save(_save_path)
+	if loaded.is_empty():
+		if hud != null:
+			hud.show_status("Сохранение не найдено или повреждено")
+		return
+	var meta: Dictionary = loaded["world"]
+	if int(meta.get("generator_version", -1)) != MacroWorld.GENERATOR_VERSION:
+		if hud != null:
+			hud.show_status("Несовместимая версия генератора мира")
+		return
+	var new_macro := MacroWorld.new(int(meta["seed"]), int(meta["size_x"]), int(meta["size_z"]),
+		int(meta["height"]), int(meta["sea_level"]), int(meta["cell_size"]))
+	var new_evolution := EvolutionEngine.new(int(meta["seed"]), new_macro, [], false)
+	if not new_evolution.deserialize_state(loaded["evolution"]):
+		if hud != null:
+			hud.show_status("Повреждена эволюция в сохранении")
+		return
+	var tech := TechnologyRegistry.new()
+	tech.load_from_file()
+	var new_civilization := CivilizationEngine.new(int(meta["seed"]), new_macro, tech, false)
+	if not new_civilization.deserialize_state(loaded["civilization"]):
+		if hud != null:
+			hud.show_status("Повреждена цивилизация в сохранении")
+		return
+	var new_clock := SimulationClock.new()
+	if not new_clock.deserialize(loaded["clock"]):
+		if hud != null:
+			hud.show_status("Повреждены часы в сохранении")
+		return
+	var new_sim := WorldSimulation.new(int(meta["seed"]), new_macro, false)
+	new_sim.evolution = new_evolution
+	new_sim.civilization = new_civilization
+	_seed = int(meta["seed"])
+	macro_world = new_macro
+	world_sim = new_sim
+	evolution = new_evolution
+	civilization = new_civilization
+	clock = new_clock
+	_build_presentation_nodes()
+	_selected_cell = _cell_from_saved(loaded["selected_cell"])
+	if not macro_world.in_bounds_cell(_selected_cell):
+		_selected_cell = Vector2i(macro_world.grid_width / 2, macro_world.grid_height / 2)
+	_chronicle.clear()
+	_chronicle.append("Мир загружен из сохранения")
+	_last_evo_event_key = _last_event_key_of(evolution.events)
+	_last_civ_event_key = _last_event_key_of(civilization.events)
+	_weather_cell = Vector2i(-999999, -999999)
+	_weather_day = -1
+	_fauna_month = -999999
+	_paused = false
+	_time_scale_index = DEFAULT_TIME_SCALE_INDEX
+	_time_accumulator = 0.0
+	_ensure_player_state()
+	_sync_settlements()
+	_sync_fauna()
+	if camera_rig != null:
+		camera_rig.setup(terrain)
+		camera_rig.apply_state(loaded["camera"])
+		camera_rig.input_blocked = state_panel_open
+	if hud != null:
+		hud.setup(macro_world, evolution, civilization)
+		hud.set_time_state(_paused, _current_scale())
+		hud.set_chronicle(_chronicle)
+	if state_panel != null:
+		state_panel.setup(civilization, macro_world, civilization.player_state_id)
+		state_panel.visible = state_panel_open
+	_refresh_weather(true)
+	_update_environment()
+	_refresh_hud()
+	if hud != null:
+		hud.show_status("Мир загружен из сохранения")
+
+
+func _cell_from_saved(raw: Variant) -> Vector2i:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 2:
+		return Vector2i(-1, -1)
+	return Vector2i(int(raw[0]), int(raw[1]))

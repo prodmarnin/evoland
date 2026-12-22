@@ -1,0 +1,404 @@
+class_name StrategyTerrain
+extends Node3D
+# Стилизованный бесшовный ландшафт для обзора мира (без воксельных блоков):
+# сглаженная heightmap-сетка по биомам с текстурами, вода, деревья, камни и трава.
+
+const CELL_WORLD: float = 8.0
+const HEIGHT_SCALE: float = 0.75
+const UV_TEX_SCALE: float = 10.0
+const BIOME_NAMES: Array[String] = ["океан", "берег", "равнины", "лес", "пустыня", "тундра", "горы"]
+const BIOME_TEXTURES: Array[String] = [
+	"WATER/underwater_ground_01.png",
+	"BIOMES/coastal_surface_01.png",
+	"BIOMES/grassland_surface_01.png",
+	"BIOMES/temperate_forest_surface_01.png",
+	"BIOMES/desert_surface_01.png",
+	"BIOMES/arctic_surface_01.png",
+	"BIOMES/alpine_surface_01.png",
+]
+const BIOME_FALLBACK_COLORS: Array[Color] = [
+	Color(0.16, 0.30, 0.36), Color(0.72, 0.66, 0.48), Color(0.34, 0.56, 0.30),
+	Color(0.20, 0.42, 0.23), Color(0.72, 0.62, 0.38), Color(0.62, 0.68, 0.72),
+	Color(0.46, 0.44, 0.42),
+]
+const BIOME_RU_NAMES := {
+	&"ocean": "океан", &"beach": "берег", &"plains": "равнины", &"forest": "лес",
+	&"desert": "пустыня", &"tundra": "тундра", &"mountains": "горы",
+}
+
+var macro: MacroWorld = null
+var grid_w: int = 64
+var grid_h: int = 64
+var heights: PackedFloat32Array = PackedFloat32Array()
+var tree_count: int = 0
+var rock_count: int = 0
+var grass_count: int = 0
+var water_node: MeshInstance3D = null
+
+var _water_material: ShaderMaterial = null
+
+
+static func _hash3(x: int, y: int, z: int, salt: int) -> int:
+	var h: int = (salt & 0x7FFFFFFF)
+	h = (h * 131 + (x & 0x7FFFFFFF)) & 0x7FFFFFFF
+	h = (h * 131 + (y & 0x7FFFFFFF)) & 0x7FFFFFFF
+	h = (h * 131 + (z & 0x7FFFFFFF)) & 0x7FFFFFFF
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
+	return h ^ (h >> 16)
+
+
+func build(p_macro: MacroWorld) -> void:
+	macro = p_macro
+	grid_w = macro.grid_width
+	grid_h = macro.grid_height
+	_build_heights()
+	_build_terrain_meshes()
+	_build_water()
+	_build_props()
+
+
+func world_size() -> Vector2:
+	return Vector2(float(grid_w) * CELL_WORLD, float(grid_h) * CELL_WORLD)
+
+
+func world_to_cell(wx: float, wz: float) -> Vector2i:
+	var cx: int = int(floor(wx / CELL_WORLD))
+	var cz: int = int(floor(wz / CELL_WORLD))
+	if macro == null or not macro.in_bounds_cell(Vector2i(cx, cz)):
+		return Vector2i(-1, -1)
+	return Vector2i(cx, cz)
+
+
+func cell_center_world(cell: Vector2i) -> Vector3:
+	var x: float = (float(cell.x) + 0.5) * CELL_WORLD
+	var z: float = (float(cell.y) + 0.5) * CELL_WORLD
+	return Vector3(x, sample_height(x, z), z)
+
+
+func cell_surface_height(cell: Vector2i) -> float:
+	if macro == null or not macro.in_bounds_cell(cell):
+		return 0.0
+	var idx: int = macro.cell_index(cell)
+	var h: float = float(macro.elevation[idx] - macro.sea_level) * HEIGHT_SCALE
+	if macro.river[idx] != 0 and macro.elevation[idx] > macro.sea_level:
+		h -= 0.35
+	return h
+
+
+func _build_heights() -> void:
+	heights.resize((grid_w + 1) * (grid_h + 1))
+	for gz in range(grid_h + 1):
+		for gx in range(grid_w + 1):
+			var total: float = 0.0
+			var count: int = 0
+			for cz in range(gz - 1, gz + 1):
+				for cx in range(gx - 1, gx + 1):
+					if cx < 0 or cz < 0 or cx >= grid_w or cz >= grid_h:
+						continue
+					total += cell_surface_height(Vector2i(cx, cz))
+					count += 1
+			heights[gz * (grid_w + 1) + gx] = total / float(maxi(count, 1))
+
+
+func sample_height(wx: float, wz: float) -> float:
+	if heights.is_empty():
+		return 0.0
+	var fx: float = clampf(wx / CELL_WORLD, 0.0, float(grid_w))
+	var fz: float = clampf(wz / CELL_WORLD, 0.0, float(grid_h))
+	var ix: int = mini(int(floor(fx)), grid_w - 1)
+	var iz: int = mini(int(floor(fz)), grid_h - 1)
+	var tx: float = fx - float(ix)
+	var tz: float = fz - float(iz)
+	var stride: int = grid_w + 1
+	var h00: float = heights[iz * stride + ix]
+	var h10: float = heights[iz * stride + ix + 1]
+	var h01: float = heights[(iz + 1) * stride + ix]
+	var h11: float = heights[(iz + 1) * stride + ix + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func _vertex_normal(gx: int, gz: int) -> Vector3:
+	var stride: int = grid_w + 1
+	var x0: int = maxi(gx - 1, 0)
+	var x1: int = mini(gx + 1, grid_w)
+	var z0: int = maxi(gz - 1, 0)
+	var z1: int = mini(gz + 1, grid_h)
+	var dx: float = (heights[gz * stride + x1] - heights[gz * stride + x0]) / float(maxi(x1 - x0, 1) * int(CELL_WORLD))
+	var dz: float = (heights[z1 * stride + gx] - heights[z0 * stride + gx]) / float(maxi(z1 - z0, 1) * int(CELL_WORLD))
+	return Vector3(-dx, 1.0, -dz).normalized()
+
+
+func _build_terrain_meshes() -> void:
+	var buckets: Dictionary = {}
+	for biome in range(BIOME_TEXTURES.size()):
+		buckets[biome] = {
+			"vertices": PackedVector3Array(), "normals": PackedVector3Array(),
+			"colors": PackedColorArray(), "uvs": PackedVector2Array(), "indices": PackedInt32Array(),
+		}
+	for cz in range(grid_h):
+		for cx in range(grid_w):
+			var idx: int = cz * grid_w + cx
+			var biome: int = clampi(macro.biome_id[idx], 0, BIOME_TEXTURES.size() - 1)
+			var data: Dictionary = buckets[biome]
+			var vertices: PackedVector3Array = data["vertices"]
+			var normals: PackedVector3Array = data["normals"]
+			var colors: PackedColorArray = data["colors"]
+			var uvs: PackedVector2Array = data["uvs"]
+			var indices: PackedInt32Array = data["indices"]
+			var base: int = vertices.size()
+			var brightness: float = 0.90 + float(_hash3(cx, cz, biome, macro.seed) % 100) / 100.0 * 0.12
+			var tint := Color(brightness, brightness, brightness)
+			var corners: Array[Vector2i] = [
+				Vector2i(cx, cz), Vector2i(cx, cz + 1), Vector2i(cx + 1, cz + 1), Vector2i(cx + 1, cz),
+			]
+			for corner in corners:
+				var gx: int = corner.x
+				var gz: int = corner.y
+				var wx: float = float(gx) * CELL_WORLD
+				var wz: float = float(gz) * CELL_WORLD
+				vertices.append(Vector3(wx, heights[gz * (grid_w + 1) + gx], wz))
+				normals.append(_vertex_normal(gx, gz))
+				colors.append(tint)
+				uvs.append(Vector2(wx, wz) / UV_TEX_SCALE)
+			indices.append(base)
+			indices.append(base + 1)
+			indices.append(base + 2)
+			indices.append(base)
+			indices.append(base + 2)
+			indices.append(base + 3)
+			data["vertices"] = vertices
+			data["normals"] = normals
+			data["colors"] = colors
+			data["uvs"] = uvs
+			data["indices"] = indices
+	for biome in range(BIOME_TEXTURES.size()):
+		var data: Dictionary = buckets[biome]
+		var indices: PackedInt32Array = data["indices"]
+		if indices.is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = data["vertices"]
+		arrays[Mesh.ARRAY_NORMAL] = data["normals"]
+		arrays[Mesh.ARRAY_COLOR] = data["colors"]
+		arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.name = "Terrain_%s" % (BIOME_NAMES[biome] if biome < BIOME_NAMES.size() else str(biome))
+		node.mesh = mesh
+		var mat: StandardMaterial3D = MaterialLibrary.make_material(
+			BIOME_TEXTURES[biome], BIOME_FALLBACK_COLORS[biome], 0.95, false, false, true, true, true)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(node)
+
+
+func _make_water_material() -> ShaderMaterial:
+	if _water_material != null:
+		return _water_material
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://assets/shaders/water.gdshader") as Shader
+	var tex: Texture2D = MaterialLibrary.load_texture("WATER/ocean_water_01.png")
+	if tex != null:
+		mat.set_shader_parameter("water_tex", tex)
+	mat.set_shader_parameter("tint", Color(0.16, 0.48, 0.64, 0.80))
+	mat.set_shader_parameter("flow", Vector2(0.010, 0.006))
+	mat.set_shader_parameter("mix_amount", 0.45)
+	_water_material = mat
+	return mat
+
+
+func _build_water() -> void:
+	var water_mat: ShaderMaterial = _make_water_material()
+	var size: Vector2 = world_size()
+	var plane := PlaneMesh.new()
+	plane.size = size
+	var sea_node := MeshInstance3D.new()
+	sea_node.name = "Ocean"
+	sea_node.mesh = plane
+	sea_node.material_override = water_mat
+	sea_node.position = Vector3(size.x * 0.5, 0.0, size.y * 0.5)
+	sea_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sea_node)
+	water_node = sea_node
+
+	var river_vertices := PackedVector3Array()
+	var river_normals := PackedVector3Array()
+	var river_uvs := PackedVector2Array()
+	var river_indices := PackedInt32Array()
+	for cz in range(grid_h):
+		for cx in range(grid_w):
+			var idx: int = cz * grid_w + cx
+			var elevation: int = macro.elevation[idx]
+			if macro.river[idx] == 0 or elevation <= macro.sea_level:
+				continue
+			var y: float = float(elevation - macro.sea_level) * HEIGHT_SCALE + 0.08
+			var x0: float = float(cx) * CELL_WORLD
+			var z0: float = float(cz) * CELL_WORLD
+			var x1: float = x0 + CELL_WORLD
+			var z1: float = z0 + CELL_WORLD
+			var base: int = river_vertices.size()
+			for p in [Vector3(x0, y, z0), Vector3(x0, y, z1), Vector3(x1, y, z1), Vector3(x1, y, z0)]:
+				river_vertices.append(p)
+				river_normals.append(Vector3.UP)
+				river_uvs.append(Vector2(p.x, p.z) / UV_TEX_SCALE)
+			river_indices.append(base)
+			river_indices.append(base + 1)
+			river_indices.append(base + 2)
+			river_indices.append(base)
+			river_indices.append(base + 2)
+			river_indices.append(base + 3)
+	if not river_indices.is_empty():
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = river_vertices
+		arrays[Mesh.ARRAY_NORMAL] = river_normals
+		arrays[Mesh.ARRAY_TEX_UV] = river_uvs
+		arrays[Mesh.ARRAY_INDEX] = river_indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var river_node := MeshInstance3D.new()
+		river_node.name = "Rivers"
+		river_node.mesh = mesh
+		river_node.material_override = water_mat
+		river_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(river_node)
+
+
+func _make_multimesh(node_name: String, mesh: Mesh, material: Material,
+		transforms: Array[Transform3D], custom_aabb: AABB) -> MultiMeshInstance3D:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = mesh
+	multimesh.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		multimesh.set_instance_transform(i, transforms[i])
+	var node := MultiMeshInstance3D.new()
+	node.name = node_name
+	node.multimesh = multimesh
+	node.material_override = material
+	node.custom_aabb = custom_aabb
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(node)
+	return node
+
+
+func _build_props() -> void:
+	var bounds := AABB(Vector3(-20.0, -60.0, -20.0), Vector3(world_size().x + 40.0, 180.0, world_size().y + 40.0))
+	var trunk_transforms: Array[Transform3D] = []
+	var oak_transforms: Array[Transform3D] = []
+	var pine_transforms: Array[Transform3D] = []
+	var rock_transforms: Array[Transform3D] = []
+	var grass_transforms: Array[Transform3D] = []
+	var flower_transforms: Array[Transform3D] = []
+	for cz in range(grid_h):
+		for cx in range(grid_w):
+			var idx: int = cz * grid_w + cx
+			var biome: int = macro.biome_id[idx]
+			if macro.elevation[idx] < macro.sea_level:
+				continue
+			var cell := Vector2i(cx, cz)
+			var base_h: int = _hash3(cx, cz, 11, macro.seed)
+			if biome == MacroWorld.FOREST or biome == MacroWorld.PLAINS:
+				var tree_chance: int = 72 if biome == MacroWorld.FOREST else 16
+				if int(base_h % 100) < tree_chance:
+					var count: int = 1 + int((base_h / 100) % (3 if biome == MacroWorld.FOREST else 2))
+					for ti in range(count):
+						var h1: int = _hash3(cx * 7 + ti, cz * 13 + ti, 23, macro.seed)
+						var wx: float = (float(cx) + 0.15 + float(h1 % 70) / 100.0) * CELL_WORLD
+						var wz: float = (float(cz) + 0.15 + float((h1 / 100) % 70) / 100.0) * CELL_WORLD
+						var gy: float = sample_height(wx, wz)
+						var scale_f: float = 0.75 + float((h1 / 10000) % 50) / 100.0
+						var is_pine: bool = (h1 / 29) % 100 < 38
+						var trunk_h: float = 2.2 * scale_f
+						var trunk_basis := Basis(Vector3.UP, float(h1 % 314) / 100.0).scaled(Vector3(scale_f, scale_f, scale_f))
+						trunk_transforms.append(Transform3D(trunk_basis, Vector3(wx, gy + trunk_h * 0.5, wz)))
+						var canopy_h: float = (3.0 if is_pine else 2.1) * scale_f
+						var canopy_pos := Vector3(wx, gy + trunk_h + canopy_h * (0.28 if is_pine else 0.36), wz)
+						var canopy_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(Vector3(scale_f, scale_f, scale_f))
+						if is_pine:
+							pine_transforms.append(Transform3D(canopy_basis, canopy_pos))
+						else:
+							oak_transforms.append(Transform3D(canopy_basis, canopy_pos))
+						tree_count += 1
+				# Трава и цветы на лугах/в лесу.
+				if int((base_h / 7) % 100) < (55 if biome == MacroWorld.PLAINS else 32):
+					var gcount: int = 1 + int((base_h / 31) % 2)
+					for gi in range(gcount):
+						var gh: int = _hash3(cx * 17 + gi, cz * 19 + gi, 37, macro.seed)
+						var gx: float = (float(cx) + 0.08 + float(gh % 84) / 100.0) * CELL_WORLD
+						var gz: float = (float(cz) + 0.08 + float((gh / 100) % 84) / 100.0) * CELL_WORLD
+						var gy: float = sample_height(gx, gz)
+						var gs: float = 0.7 + float((gh / 10000) % 50) / 100.0
+						var gb := Basis(Vector3.UP, float(gh % 628) / 100.0).scaled(Vector3(gs, gs, gs))
+						var tr := Transform3D(gb, Vector3(gx, gy + 0.55 * gs, gz))
+						if (gh / 13) % 100 < 12:
+							flower_transforms.append(tr)
+						else:
+							grass_transforms.append(tr)
+						grass_count += 1
+			elif biome == MacroWorld.MOUNTAINS or biome == MacroWorld.TUNDRA:
+				if int((base_h / 3) % 100) < (22 if biome == MacroWorld.MOUNTAINS else 8):
+					var rh: int = _hash3(cx + 5, cz + 3, 51, macro.seed)
+					var rx: float = (float(cx) + 0.2 + float(rh % 60) / 100.0) * CELL_WORLD
+					var rz: float = (float(cz) + 0.2 + float((rh / 100) % 60) / 100.0) * CELL_WORLD
+					var ry: float = sample_height(rx, rz)
+					var rs: float = 0.5 + float((rh / 10000) % 110) / 100.0
+					var rb := Basis(Vector3.UP, float(rh % 360) / 57.3).scaled(
+						Vector3(rs, rs * (0.6 + float((rh / 7) % 50) / 100.0), rs))
+					rock_transforms.append(Transform3D(rb, Vector3(rx, ry + 0.35 * rs, rz)))
+					rock_count += 1
+
+	if not trunk_transforms.is_empty():
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.top_radius = 0.18
+		trunk_mesh.bottom_radius = 0.30
+		trunk_mesh.height = 2.2
+		trunk_mesh.radial_segments = 6
+		trunk_mesh.rings = 1
+		var bark_mat: StandardMaterial3D = MaterialLibrary.make_material(
+			"WOOD/oak_bark_01.png", Color(0.38, 0.26, 0.16), 0.95)
+		_make_multimesh("TreeTrunks", trunk_mesh, bark_mat, trunk_transforms, bounds)
+		var leaf_mat: StandardMaterial3D = MaterialLibrary.make_material(
+			"VEGETATION/oak_leaves_01.png", Color(0.24, 0.48, 0.22), 0.9, true, false, true, true)
+		if not oak_transforms.is_empty():
+			var oak_mesh := SphereMesh.new()
+			oak_mesh.radius = 1.8
+			oak_mesh.height = 2.6
+			oak_mesh.radial_segments = 7
+			oak_mesh.rings = 3
+			_make_multimesh("OakCanopies", oak_mesh, leaf_mat, oak_transforms, bounds)
+		if not pine_transforms.is_empty():
+			var pine_mesh := CylinderMesh.new()
+			pine_mesh.top_radius = 0.05
+			pine_mesh.bottom_radius = 1.55
+			pine_mesh.height = 3.2
+			pine_mesh.radial_segments = 7
+			pine_mesh.rings = 1
+			var pine_mat: StandardMaterial3D = MaterialLibrary.make_material(
+				"VEGETATION/pine_leaves_01.png", Color(0.18, 0.40, 0.22), 0.9, true, false, true, true)
+			_make_multimesh("PineCanopies", pine_mesh, pine_mat, pine_transforms, bounds)
+	if not rock_transforms.is_empty():
+		var rock_mesh := SphereMesh.new()
+		rock_mesh.radius = 1.0
+		rock_mesh.height = 1.2
+		rock_mesh.radial_segments = 5
+		rock_mesh.rings = 2
+		var rock_mat: StandardMaterial3D = MaterialLibrary.make_material(
+			"STONE/stone_01.png", Color(0.48, 0.48, 0.48), 0.95)
+		_make_multimesh("Rocks", rock_mesh, rock_mat, rock_transforms, bounds)
+	if not grass_transforms.is_empty():
+		var grass_mesh := QuadMesh.new()
+		grass_mesh.size = Vector2(1.10, 0.95)
+		var grass_mat: StandardMaterial3D = MaterialLibrary.make_material(
+			"VEGETATION/grass_01.png", Color(0.35, 0.55, 0.25), 0.95, true, false, true, true)
+		_make_multimesh("Grass", grass_mesh, grass_mat, grass_transforms, bounds)
+	if not flower_transforms.is_empty():
+		var flower_mesh := QuadMesh.new()
+		flower_mesh.size = Vector2(0.75, 0.75)
+		var flower_mat: StandardMaterial3D = MaterialLibrary.make_material(
+			"VEGETATION/flowers_yellow_01.png", Color(0.90, 0.80, 0.35), 0.9, true, false, true, true)
+		_make_multimesh("Flowers", flower_mesh, flower_mat, flower_transforms, bounds)

@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 IMPORT_LOG="$TMP_DIR/import.log"
 TEST_LOG="$TMP_DIR/test.log"
 SCENE_LOG="$TMP_DIR/scene.log"
-PLAYER_LOG="$TMP_DIR/player_smoke.log"
+INPUT_LOG="$TMP_DIR/input_smoke.log"
 SWEEP_LOG="$TMP_DIR/sweep.log"
 BENCH_LOG="$TMP_DIR/evolution_bench.log"
 M3_LOG="$TMP_DIR/m3_reference.log"
@@ -54,7 +54,7 @@ if ! timeout 60 "$GODOT_BIN" --headless --path . --fixed-fps 60 --quit-after 30 
   tail -60 "$SCENE_LOG" >&2
   exit 1
 fi
-if ! grep -q "EVOLAND M3 ready" "$SCENE_LOG"; then
+if ! grep -q "EVOLAND living world ready" "$SCENE_LOG"; then
   echo "ОШИБКА: главная сцена не вывела маркер готовности" >&2
   tail -40 "$SCENE_LOG" >&2
   exit 1
@@ -64,25 +64,25 @@ if grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$SCENE_LOG" >/
   grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$SCENE_LOG" >&2 || true
   exit 1
 fi
-grep "EVOLAND M3 ready" "$SCENE_LOG"
+grep "EVOLAND living world ready" "$SCENE_LOG"
 
-echo "[6/9] Player smoke (пол и WASD, включая русскую раскладку)..."
-if ! timeout 60 "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/player_smoke.gd >"$PLAYER_LOG" 2>&1; then
-  echo "ОШИБКА: player smoke завершился неуспешно" >&2
-  cat "$PLAYER_LOG" >&2
+echo "[6/9] Input smoke (WASD/Q-E камеры, включая русскую раскладку)..."
+if ! timeout 60 "$GODOT_BIN" --headless --path . --fixed-fps 60 --script res://tools/input_smoke.gd >"$INPUT_LOG" 2>&1; then
+  echo "ОШИБКА: input smoke завершился неуспешно" >&2
+  cat "$INPUT_LOG" >&2
   exit 1
 fi
-if ! grep -Eq '^Player smoke: .*failures=0' "$PLAYER_LOG"; then
-  echo "ОШИБКА: player smoke обнаружил проблемы управления/пола" >&2
-  cat "$PLAYER_LOG" >&2
+if ! grep -Eq '^Input smoke: .*failures=0' "$INPUT_LOG"; then
+  echo "ОШИБКА: input smoke обнаружил проблемы управления/пола" >&2
+  cat "$INPUT_LOG" >&2
   exit 1
 fi
-if grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$PLAYER_LOG" >/dev/null; then
-  echo "ОШИБКА: в логе player smoke найдены ошибки:" >&2
-  grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$PLAYER_LOG" >&2 || true
+if grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$INPUT_LOG" >/dev/null; then
+  echo "ОШИБКА: в логе input smoke найдены ошибки:" >&2
+  grep -nE '(^|[[:space:]])(SCRIPT ERROR:|ERROR:|Parse Error:)' "$INPUT_LOG" >&2 || true
   exit 1
 fi
-grep "Player smoke" "$PLAYER_LOG"
+grep "Input smoke" "$INPUT_LOG"
 
 echo "[7/9] Seed sweep (200 seed, 20 чанков)..."
 if ! timeout 120 "$GODOT_BIN" --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20 >"$SWEEP_LOG" 2>&1; then

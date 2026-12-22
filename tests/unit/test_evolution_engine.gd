@@ -154,6 +154,18 @@ func test_natural_sapience_and_populations(t) -> bool:
 	t.eq(a.sapient_populations(), b.sapient_populations(), "срез разумных популяций детерминирован")
 	return true
 
+func test_json_roundtrip_with_events(t) -> bool:
+	var engine := _make(2026)
+	for i in range(70):
+		engine.tick_month()
+	t.gt(engine.events.size(), 0, "к 70 месяцам есть события")
+	var parsed: Variant = JSON.parse_string(JSON.stringify(engine.serialize_state()))
+	t.eq(typeof(parsed), TYPE_DICTIONARY, "JSON сериализован")
+	var restored := EvolutionEngine.new(2026, MacroWorld.new(2026), [], false)
+	t.eq(restored.deserialize_state(parsed), true, "deserialize после JSON")
+	t.eq(restored.state_hash(), engine.state_hash(), "hash после JSON совпадает с событиями")
+	return true
+
 func test_serialization_roundtrip_and_validation(t) -> bool:
 	var a := _make(555)
 	for i in range(15):

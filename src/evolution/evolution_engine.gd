@@ -534,6 +534,9 @@ func serialize_state() -> Dictionary:
 	var order_out: Array = []
 	for sid in order:
 		order_out.append(str(sid))
+	var events_out: Array = []
+	for raw_event in events:
+		events_out.append(_normalize_event(raw_event))
 	return {
 		"version": STATE_VERSION,
 		"seed": world_seed,
@@ -546,8 +549,18 @@ func serialize_state() -> Dictionary:
 		"sapience_count": sapience_count,
 		"order": order_out,
 		"species": species_out,
-		"events": events.duplicate(true),
+		"events": events_out,
 	}
+
+
+static func _normalize_event(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	var out: Dictionary = (raw as Dictionary).duplicate(true)
+	for int_key in ["month", "cell_x", "cell_z"]:
+		if out.has(int_key) and _is_int_like(out[int_key]):
+			out[int_key] = int(out[int_key])
+	return out
 
 
 static func _is_int_like(value: Variant) -> bool:
@@ -686,7 +699,7 @@ func deserialize_state(data: Dictionary) -> bool:
 	for raw_event in data["events"]:
 		if typeof(raw_event) != TYPE_DICTIONARY:
 			return false
-		temp_events.append(raw_event.duplicate(true))
+		temp_events.append(_normalize_event(raw_event))
 	species = temp_species
 	order = temp_order
 	events = temp_events
