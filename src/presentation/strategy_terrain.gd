@@ -6,6 +6,7 @@ extends Node3D
 const CELL_WORLD: float = 8.0
 const HEIGHT_SCALE: float = 0.75
 const UV_TEX_SCALE: float = 10.0
+const CORE_BLEND: float = 48.0
 const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
 const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
 const BIOME_NAMES: Array[String] = ["океан", "берег", "равнины", "лес", "пустыня", "тундра", "горы"]
@@ -105,6 +106,24 @@ func _build_heights() -> void:
 func sample_height(wx: float, wz: float) -> float:
 	if heights.is_empty():
 		return 0.0
+	var core_w: float = float(grid_w) * CELL_WORLD
+	var core_h: float = float(grid_h) * CELL_WORLD
+	if wx >= 0.0 and wz >= 0.0 and wx <= core_w and wz <= core_h:
+		return _sample_core_height(wx, wz)
+	# За ядром мир продолжается бесконечно (ProceduralWilds); у границы
+	# высоты мягко смешиваются с кромкой ядра, чтобы не было обрыва.
+	var world_seed: int = macro.seed if macro != null else 1
+	var procedural: float = ProceduralWilds.height_at(world_seed, wx, wz)
+	var dx: float = maxf(maxf(-wx, wx - core_w), 0.0)
+	var dz: float = maxf(maxf(-wz, wz - core_h), 0.0)
+	var distance: float = sqrt(dx * dx + dz * dz)
+	if distance >= CORE_BLEND:
+		return procedural
+	var edge: float = _sample_core_height(clampf(wx, 0.0, core_w), clampf(wz, 0.0, core_h))
+	return lerpf(edge, procedural, smoothstep(0.0, 1.0, distance / CORE_BLEND))
+
+
+func _sample_core_height(wx: float, wz: float) -> float:
 	var fx: float = clampf(wx / CELL_WORLD, 0.0, float(grid_w))
 	var fz: float = clampf(wz / CELL_WORLD, 0.0, float(grid_h))
 	var ix: int = mini(int(floor(fx)), grid_w - 1)
@@ -197,6 +216,10 @@ func _build_terrain_meshes() -> void:
 		node.material_override = mat
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(node)
+
+
+func get_water_material() -> ShaderMaterial:
+	return _make_water_material()
 
 
 func _make_water_material() -> ShaderMaterial:

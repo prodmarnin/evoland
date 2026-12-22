@@ -21,6 +21,7 @@ var evolution: EvolutionEngine = null
 var civilization: CivilizationEngine = null
 var clock: SimulationClock = null
 var terrain: StrategyTerrain = null
+var infinite_terrain: InfiniteTerrain = null
 var settlement_layer: Node3D = null
 var fauna: FaunaView = null
 var camera_rig: StrategyCamera = null
@@ -157,6 +158,13 @@ func _build_presentation_nodes() -> void:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.build(macro_world)
+	if infinite_terrain != null and is_instance_valid(infinite_terrain):
+		remove_child(infinite_terrain)
+		infinite_terrain.queue_free()
+	infinite_terrain = InfiniteTerrain.new()
+	infinite_terrain.name = "InfiniteTerrain"
+	add_child(infinite_terrain)
+	infinite_terrain.setup(terrain, _seed)
 	settlement_layer = Node3D.new()
 	settlement_layer.name = "Settlements"
 	add_child(settlement_layer)
@@ -564,6 +572,8 @@ func _set_hero_mode(active: bool) -> void:
 		_time_scale_index = 0
 		if hud != null:
 			hud.set_time_state(_paused, _current_scale())
+		if infinite_terrain != null:
+			infinite_terrain.update_focus(hero.position.x, hero.position.z, 8)
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		hero_hud.refresh(hero_state, _hero_prompt(), _hero_quest_text())
@@ -872,6 +882,11 @@ func _process(delta: float) -> void:
 			_time_accumulator -= float(steps)
 			clock.advance_micro(steps)
 	_update_months(MAX_MONTH_STEPS_PER_FRAME)
+	if infinite_terrain != null:
+		if hero_mode and hero != null:
+			infinite_terrain.update_focus(hero.position.x, hero.position.z)
+		elif camera_rig != null:
+			infinite_terrain.update_focus(camera_rig.focus.x, camera_rig.focus.y)
 	_refresh_weather()
 	_update_environment()
 	_hud_timer += delta

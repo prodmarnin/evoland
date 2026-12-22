@@ -18,6 +18,7 @@ const MIN_DISTANCE: float = 3.6
 const MAX_DISTANCE: float = 14.0
 const ATTACK_COOLDOWN: float = 0.45
 const CAMERA_HEIGHT: float = 1.55
+const WORLD_LIMIT: float = 8192.0
 const CHARACTER_SHADER: String = "res://assets/shaders/character.gdshader"
 const RU_KEY_W: int = 0x446
 const RU_KEY_A: int = 0x444
@@ -137,9 +138,10 @@ func apply_state(data: Dictionary) -> void:
 func _clamp_to_world() -> void:
 	if terrain == null:
 		return
-	var size: Vector2 = terrain.world_size()
-	position.x = clampf(position.x, 1.0, maxf(1.0, size.x - 1.0))
-	position.z = clampf(position.z, 1.0, maxf(1.0, size.y - 1.0))
+	# Внешние земли бесконечны (InfiniteTerrain), предел нужен только
+	# против численной деградации координат.
+	position.x = clampf(position.x, -WORLD_LIMIT, WORLD_LIMIT)
+	position.z = clampf(position.z, -WORLD_LIMIT, WORLD_LIMIT)
 
 
 func _build_visuals() -> void:

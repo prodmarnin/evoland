@@ -60,6 +60,10 @@ godot --path . -- --seed=42 --months=360
   Вокруг поселений и точки старта есть добываемые деревья/валуны, в лесах
   охотятся хищники (преследуют, кусают, возрождаются через 30 с). Своё HUD:
   здоровье, уровень, монеты, ресурсы, задание и подсказка ближайшего поселения.
+- **Бесконечные внешние земли:** за границей симулируемого ядра мир продолжается
+  процедурными чанками 8×8 клеток вокруг героя или камеры: биомный рельеф,
+  деревья/трава/камни и бесконечный океан; дальние чанки выгружаются. Высота у
+  кромки ядра мягко смешивается с процедурной, поэтому обрыва не видно.
 - **Симуляция:** `WorldSimulation` (эволюция → цивилизация → AI), сезоны и
   погода, налоги/законы/технологии, дипломатия/торговля/война/армия (M2–M3).
 - **HUD:** верхняя панель (дата, сезон, погода, скорость, пауза, `+10 лет`,
@@ -88,9 +92,9 @@ godot --headless --path . --script res://tools/evolution_benchmark.gd -- --years
 godot --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20
 ```
 
-Текущие показатели: **2120 проверок Godot / 165 тестов в 38 файлах**, 15
+Текущие показатели: **2750 проверок Godot / 171 тест в 40 файлах**, 15
 Python-тестов, `input_smoke` (`w=45.28 s=-45.28 d=45.28 a=-45.28 ru=45.28 ...
-hero_moved=1.99 villagers=12 resources=19 predators=6 failures=0`),
+hero_moved=1.99 villagers=12 resources=19 predators=6 wilds_chunks=25 failures=0`),
 `m3_reference` (seed 2026/42, 60 лет — 2 государства, 4 поселения,
 14 технологий, AI-торговля, 0 провалов), windowed Vulkan Forward+ на NVIDIA
 P106-100 без ошибок.
@@ -108,6 +112,8 @@ src/character/villager.gd         жители поселений (старей�
 src/character/predator.gd         хищники, преследование и бой
 src/character/resource_node.gd    добываемые деревья и валуны
 src/character/humanoid_builder.gd общий низкополигональный гуманоид
+src/world/procedural_wilds.gd     детерминированные высоты/биомы за ядром
+src/world/infinite_terrain.gd     потоковые чанки бесконечных внешних земель
 src/ui/hero_hud.gd                HUD режима героя
 src/evolution/                    геном, виды, EvolutionEngine (M2)
 src/civilization/                 CivilizationEngine (M3) и legacy-материализатор

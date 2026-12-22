@@ -11,6 +11,9 @@ func test_terrain_build_and_textures(t) -> bool:
 	t.check(terrain.world_size().x > 100.0, "мир в мировых координатах")
 	var h_center: float = terrain.sample_height(256.0, 256.0)
 	t.check(is_finite(h_center), "sample_height возвращает число")
+	t.check(is_finite(terrain.sample_height(-500.0, -500.0)), "высота за ядром конечна")
+	t.almost_eq(terrain.sample_height(-500.0, -500.0),
+		terrain.sample_height(-500.0, -500.0), 0.0001, "высота за ядром детерминирована")
 	t.eq(terrain.world_to_cell(0.1, 0.1), Vector2i(0, 0), "world_to_cell в начало")
 	t.eq(terrain.world_to_cell(99999.0, 99999.0), Vector2i(-1, -1), "world_to_cell вне карты")
 	var center: Vector3 = terrain.cell_center_world(Vector2i(3, 4))
