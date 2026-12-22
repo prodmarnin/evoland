@@ -14,6 +14,11 @@ uniform float macro_variation : hint_range(0.0, 1.0) = 0.24;
 uniform float detail_strength : hint_range(0.0, 1.0) = 0.32;
 uniform float saturation : hint_range(0.5, 2.0) = 1.30;
 uniform float bump_strength : hint_range(0.0, 2.0) = 0.55;
+uniform float snow_line = 22.0;
+uniform float snow_softness = 6.0;
+uniform vec3 snow_color : source_color = vec3(0.86, 0.91, 0.96);
+uniform float shore_wetness : hint_range(0.0, 1.0) = 0.35;
+uniform float color_variation : hint_range(0.0, 1.0) = 0.18;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -66,6 +71,18 @@ void fragment() {
 	float rock_mix = smoothstep(slope_rock, slope_rock + 0.28, slope);
 	vec3 rock = rock_color * (0.78 + 0.32 * noise2(world_pos.xz * 0.35));
 	base = mix(base, rock, rock_mix * 0.85);
+	// Макро-вариация оттенка: трава не повторяется одинаково.
+	vec3 hue_var = vec3(
+		noise2(world_pos.xz * 0.045),
+		noise2(world_pos.xz * 0.045 + vec2(19.0, 7.0)),
+		noise2(world_pos.xz * 0.045 + vec2(37.0, 23.0)));
+	base *= mix(vec3(1.0), 0.88 + hue_var * 0.26, color_variation);
+	// Снег на высоких склонах.
+	float snow = smoothstep(snow_line, snow_line + snow_softness, world_pos.y);
+	base = mix(base, snow_color, snow * 0.85);
+	// Влажная кромка у воды.
+	float shore = 1.0 - smoothstep(0.0, 2.0, abs(world_pos.y));
+	base *= mix(1.0, 0.72, shore * shore_wetness);
 	// Медленно плывущие облачные тени.
 	float shadow_n = fbm(world_pos.xz * 0.011 + vec2(TIME * 0.025, TIME * 0.014));
 	float shadow = smoothstep(0.50, 0.72, shadow_n) * cloud_shadow_strength;
@@ -78,6 +95,6 @@ void fragment() {
 	float hu = dot(texture(albedo_tex, UV + vec2(0.0, texel.y)).rgb, vec3(0.333));
 	NORMAL = normalize(NORMAL + vec3(hl - hr, hd - hu, 0.0) * bump_strength);
 	AO = clamp(0.80 + tex.g * 0.20, 0.0, 1.0);
-	ROUGHNESS = mix(0.94, 0.82, rock_mix);
-	SPECULAR = 0.22;
+	ROUGHNESS = clamp(mix(0.95, 0.68, tex.g) + snow * 0.10, 0.0, 1.0);
+	SPECULAR = mix(0.18, 0.42, shore * shore_wetness);
 }

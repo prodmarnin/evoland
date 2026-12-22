@@ -110,7 +110,7 @@ func _create_environment() -> void:
 	sun.shadow_blur = 1.2
 	sun.light_angular_distance = 0.6
 	sun.directional_shadow_max_distance = 420.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(sun)
 	# Холодный заполняющий свет с противоположной стороны: убирает «серые» тени.
 	fill_light = DirectionalLight3D.new()
@@ -147,6 +147,9 @@ func _create_environment() -> void:
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 1.3
 	env.ssao_power = 1.2
+	env.ssil_enabled = true
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 1.0
 	env.ssr_enabled = true
 	env.ssr_max_steps = 32
 	env.ssr_fade_in = 0.15
@@ -161,6 +164,8 @@ func _create_environment() -> void:
 	env.volumetric_fog_density = 0.0012
 	env.volumetric_fog_length = 64.0
 	env.volumetric_fog_ambient_inject = 0.20
+	env.volumetric_fog_anisotropy = 0.60
+	env.volumetric_fog_albedo = Color(0.92, 0.95, 1.0)
 	env.volumetric_fog_sky_affect = 0.15
 	env.glow_enabled = true
 	env.glow_intensity = 0.22

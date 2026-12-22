@@ -156,7 +156,7 @@ func _build_chunk(key: Vector2i) -> void:
 			var cell_hash: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 11)
 			var roll: int = cell_hash % 100
 			if biome != MacroWorld.OCEAN and biome != MacroWorld.BEACH:
-				var tree_chance: int = 60 if biome == MacroWorld.FOREST else (9 if biome == MacroWorld.PLAINS else 3)
+				var tree_chance: int = 70 if biome == MacroWorld.FOREST else (14 if biome == MacroWorld.PLAINS else 4)
 				if roll < tree_chance:
 					var h2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 23)
 					var px: float = x0 + 1.0 + float(h2 % 60) / 10.0
@@ -165,10 +165,23 @@ func _build_chunk(key: Vector2i) -> void:
 					var sf: float = 0.7 + float((h2 / 7) % 60) / 100.0
 					var basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(Vector3(sf, sf, sf))
 					trunk_transforms.append(Transform3D(basis, Vector3(px, gy + 1.0 * sf, pz)))
-					canopy_transforms.append(Transform3D(basis, Vector3(px, gy + 2.25 * sf, pz)))
-					var top_basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(
-						Vector3(sf * 0.62, sf * 0.62, sf * 0.62))
-					canopy_top_transforms.append(Transform3D(top_basis, Vector3(px, gy + 3.10 * sf, pz)))
+					for layer in range(3):
+						var lf: float = 1.0 - float(layer) * 0.26
+						var lb := Basis(Vector3.UP, float((h2 + layer * 41) % 360) / 57.3).scaled(
+							Vector3(sf * lf, sf * lf, sf * lf))
+						var tr := Transform3D(lb,
+							Vector3(px, gy + (2.0 + float(layer) * 0.78) * sf, pz))
+						if layer < 2:
+							canopy_transforms.append(tr)
+						else:
+							canopy_top_transforms.append(tr)
+					for k in range(2):
+						var ang: float = float(k) * PI + float(h2 % 314) / 100.0
+						var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9 * sf
+						var lb2 := Basis(Vector3.UP, ang).scaled(
+							Vector3(sf * 0.66, sf * 0.55, sf * 0.66))
+						canopy_transforms.append(Transform3D(lb2,
+							Vector3(px, gy + 2.4 * sf, pz) + off))
 				var grass_chance: int = 58 if biome == MacroWorld.PLAINS else (38 if biome == MacroWorld.FOREST else 6)
 				if (roll / 3) % 100 < grass_chance:
 					var g2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 37)

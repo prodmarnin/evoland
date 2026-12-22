@@ -452,6 +452,7 @@ func _build_props() -> void:
 	var rock_transforms: Array[Transform3D] = []
 	var grass_transforms: Array[Transform3D] = []
 	var flower_transforms: Array[Transform3D] = []
+	var bush_transforms: Array[Transform3D] = []
 	for cz in range(grid_h):
 		for cx in range(grid_w):
 			var idx: int = cz * grid_w + cx
@@ -461,9 +462,9 @@ func _build_props() -> void:
 			var cell := Vector2i(cx, cz)
 			var base_h: int = _hash3(cx, cz, 11, macro.seed)
 			if biome == MacroWorld.FOREST or biome == MacroWorld.PLAINS:
-				var tree_chance: int = 72 if biome == MacroWorld.FOREST else 16
+				var tree_chance: int = 84 if biome == MacroWorld.FOREST else 24
 				if int(base_h % 100) < tree_chance:
-					var count: int = 1 + int((base_h / 100) % (3 if biome == MacroWorld.FOREST else 2))
+					var count: int = (2 + int((base_h / 100) % 3)) if biome == MacroWorld.FOREST else (1 + int((base_h / 100) % 2))
 					for ti in range(count):
 						var h1: int = _hash3(cx * 7 + ti, cz * 13 + ti, 23, macro.seed)
 						var wx: float = (float(cx) + 0.15 + float(h1 % 70) / 100.0) * CELL_WORLD
@@ -474,21 +475,46 @@ func _build_props() -> void:
 						var trunk_h: float = 2.2 * scale_f
 						var trunk_basis := Basis(Vector3.UP, float(h1 % 314) / 100.0).scaled(Vector3(scale_f, scale_f, scale_f))
 						trunk_transforms.append(Transform3D(trunk_basis, Vector3(wx, gy + trunk_h * 0.5, wz)))
-						var canopy_h: float = (3.0 if is_pine else 2.1) * scale_f
-						var canopy_pos := Vector3(wx, gy + trunk_h + canopy_h * (0.28 if is_pine else 0.36), wz)
-						var canopy_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(Vector3(scale_f, scale_f, scale_f))
-						var top_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(
-							Vector3(scale_f * 0.62, scale_f * 0.62, scale_f * 0.62))
-						var top_pos := canopy_pos + Vector3(0.0, canopy_h * 0.85, 0.0)
+						var crown_base: float = gy + trunk_h
 						if is_pine:
-							pine_transforms.append(Transform3D(canopy_basis, canopy_pos))
-							pine_top_transforms.append(Transform3D(top_basis, top_pos))
+							# Многоярусная хвоя: три сужающихся слоя + макушка.
+							for layer in range(3):
+								var lf: float = 1.0 - float(layer) * 0.26
+								var lb := Basis(Vector3.UP, float((h1 + layer * 37) % 360) / 57.3).scaled(
+									Vector3(scale_f * lf, scale_f * lf, scale_f * lf))
+								var tr := Transform3D(lb,
+									Vector3(wx, crown_base + (0.55 + float(layer) * 0.80) * scale_f, wz))
+								if layer < 2:
+									pine_transforms.append(tr)
+								else:
+									pine_top_transforms.append(tr)
+							var tip := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(
+								Vector3(scale_f * 0.30, scale_f * 0.30, scale_f * 0.30))
+							pine_top_transforms.append(Transform3D(tip,
+								Vector3(wx, crown_base + 2.95 * scale_f, wz)))
 						else:
-							oak_transforms.append(Transform3D(canopy_basis, canopy_pos))
-							oak_top_transforms.append(Transform3D(top_basis, top_pos))
+							# Широкий дуб: 4 куба внизу, 3 в середине и 1 сверху.
+							for k in range(4):
+								var ang: float = float(k) * PI * 0.5 + float(h1 % 314) / 100.0
+								var off := Vector3(cos(ang) * 0.95, 0.0, sin(ang) * 0.95) * scale_f
+								var lb := Basis(Vector3.UP, ang).scaled(
+									Vector3(scale_f * 0.78, scale_f * 0.62, scale_f * 0.78))
+								oak_transforms.append(Transform3D(lb,
+									Vector3(wx, crown_base, wz) + off + Vector3(0.0, 0.65 * scale_f, 0.0)))
+							for k in range(3):
+								var ang2: float = float(k) * TAU / 3.0 + 0.6
+								var off2 := Vector3(cos(ang2) * 0.55, 0.0, sin(ang2) * 0.55) * scale_f
+								var lb2 := Basis(Vector3.UP, ang2).scaled(
+									Vector3(scale_f * 0.62, scale_f * 0.55, scale_f * 0.62))
+								oak_transforms.append(Transform3D(lb2,
+									Vector3(wx, crown_base, wz) + off2 + Vector3(0.0, 1.45 * scale_f, 0.0)))
+							var top_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(
+								Vector3(scale_f * 0.46, scale_f * 0.46, scale_f * 0.46))
+							oak_top_transforms.append(Transform3D(top_basis,
+								Vector3(wx, crown_base + 2.15 * scale_f, wz)))
 						tree_count += 1
 				# Трава и цветы на лугах/в лесу.
-				if int((base_h / 7) % 100) < (70 if biome == MacroWorld.PLAINS else 45):
+				if int((base_h / 7) % 100) < (82 if biome == MacroWorld.PLAINS else 58):
 					var gcount: int = 1 + int((base_h / 31) % 2)
 					for gi in range(gcount):
 						var gh: int = _hash3(cx * 17 + gi, cz * 19 + gi, 37, macro.seed)
@@ -498,13 +524,23 @@ func _build_props() -> void:
 						var gs: float = 0.7 + float((gh / 10000) % 50) / 100.0
 						var gb := Basis(Vector3.UP, float(gh % 628) / 100.0).scaled(Vector3(gs, gs, gs))
 						var tr := Transform3D(gb, Vector3(gx, gy + 0.55 * gs, gz))
-						if (gh / 13) % 100 < 22:
+						if (gh / 13) % 100 < 28:
 							flower_transforms.append(tr)
 						else:
 							grass_transforms.append(tr)
 						grass_count += 1
+				# Кустарники заполняют подлесок.
+				if int((base_h / 13) % 100) < 30:
+					var bh: int = _hash3(cx * 23, cz * 29, 61, macro.seed)
+					var bx: float = (float(cx) + 0.10 + float(bh % 80) / 100.0) * CELL_WORLD
+					var bz: float = (float(cz) + 0.10 + float((bh / 100) % 80) / 100.0) * CELL_WORLD
+					var by: float = sample_height(bx, bz)
+					var bs: float = 0.5 + float((bh / 10000) % 60) / 100.0
+					bush_transforms.append(Transform3D(
+						Basis(Vector3.UP, float(bh % 628) / 100.0).scaled(Vector3(bs, bs * 0.8, bs)),
+						Vector3(bx, by + 0.45 * bs, bz)))
 			elif biome == MacroWorld.MOUNTAINS or biome == MacroWorld.TUNDRA:
-				if int((base_h / 3) % 100) < (22 if biome == MacroWorld.MOUNTAINS else 8):
+				if int((base_h / 3) % 100) < (30 if biome == MacroWorld.MOUNTAINS else 14):
 					var rh: int = _hash3(cx + 5, cz + 3, 51, macro.seed)
 					var rx: float = (float(cx) + 0.2 + float(rh % 60) / 100.0) * CELL_WORLD
 					var rz: float = (float(cz) + 0.2 + float((rh / 100) % 60) / 100.0) * CELL_WORLD
@@ -513,6 +549,14 @@ func _build_props() -> void:
 					var rb := Basis(Vector3.UP, float(rh % 360) / 57.3).scaled(
 						Vector3(rs, rs * (0.6 + float((rh / 7) % 50) / 100.0), rs))
 					rock_transforms.append(Transform3D(rb, Vector3(rx, ry + 0.35 * rs, rz)))
+					var rb2 := Basis(Vector3.UP, float((rh + 70) % 360) / 57.3).scaled(
+						Vector3(rs * 0.65, rs * 0.45, rs * 0.65))
+					rock_transforms.append(Transform3D(rb2,
+						Vector3(rx + 0.55 * rs, ry + 0.20 * rs, rz + 0.35 * rs)))
+					var rb3 := Basis(Vector3.UP, float((rh + 140) % 360) / 57.3).scaled(
+						Vector3(rs * 0.50, rs * 0.35, rs * 0.50))
+					rock_transforms.append(Transform3D(rb3,
+						Vector3(rx - 0.45 * rs, ry + 0.15 * rs, rz - 0.30 * rs)))
 					rock_count += 1
 
 	if not trunk_transforms.is_empty():
@@ -559,3 +603,10 @@ func _build_props() -> void:
 			FOLIAGE_SHADER, "VEGETATION/flowers_yellow_01.png", Color(0.90, 0.80, 0.35),
 			{"wind_strength": 0.14, "wind_speed": 1.6, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		_make_multimesh("Flowers", flower_mesh, flower_mat, flower_transforms, bounds)
+	if not bush_transforms.is_empty():
+		var bush_mesh := BoxMesh.new()
+		bush_mesh.size = Vector3(1.5, 1.1, 1.5)
+		var bush_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+			FOLIAGE_SHADER, "VEGETATION/oak_leaves_01.png", Color(0.22, 0.46, 0.20),
+			{"wind_strength": 0.14, "wind_speed": 1.4, "alpha_scissor": 0.45, "use_alpha": 1.0})
+		_make_multimesh("Bushes", bush_mesh, bush_mat, bush_transforms, bounds)
