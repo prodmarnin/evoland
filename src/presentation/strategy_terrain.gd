@@ -213,7 +213,9 @@ func _biome_material(biome: int) -> ShaderMaterial:
 	var idx: int = clampi(biome, 0, BIOME_TEXTURES.size() - 1)
 	var mat: ShaderMaterial = MaterialLibrary.make_shader_material(
 		TERRAIN_SHADER, BIOME_TEXTURES[idx], BIOME_FALLBACK_COLORS[idx],
-		{"tint": BIOME_FALLBACK_COLORS[idx].lerp(Color(1.0, 1.0, 1.0), 0.60),
+		{"tint": BIOME_FALLBACK_COLORS[idx].lerp(Color(1.0, 0.94, 0.82), 0.60),
+		 "rock_tex": MaterialLibrary.load_texture("STONE/stone_01.png"),
+		 "rock_uv_scale": 0.18, "warmth": 0.40, "detail_strength": 0.45,
 		 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.62,
 		 "cloud_shadow_strength": 0.20, "macro_variation": 0.24})
 	_biome_materials[biome] = mat
@@ -223,8 +225,8 @@ func _biome_material(biome: int) -> ShaderMaterial:
 func _cliff_material_cached() -> ShaderMaterial:
 	if _cliff_material == null:
 		_cliff_material = MaterialLibrary.make_shader_material(
-			TERRAIN_SHADER, CLIFF_TEXTURE, Color(0.44, 0.42, 0.39),
-			{"tint": Color(0.92, 0.88, 0.82),
+			TERRAIN_SHADER, "ARCHITECTURE/primitive_stone_01.png", Color(0.52, 0.44, 0.34),
+			{"tint": Color(1.0, 0.90, 0.74), "warmth": 0.35,
 			 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.0,
 			 "cloud_shadow_strength": 0.08, "macro_variation": 0.30})
 	return _cliff_material
@@ -360,7 +362,7 @@ func _make_water_material() -> ShaderMaterial:
 	var tex: Texture2D = MaterialLibrary.load_texture("WATER/ocean_water_01.png")
 	if tex != null:
 		mat.set_shader_parameter("water_tex", tex)
-	mat.set_shader_parameter("tint", Color(0.10, 0.52, 0.72, 0.82))
+	mat.set_shader_parameter("tint", Color(0.12, 0.48, 0.60, 0.82))
 	mat.set_shader_parameter("flow", Vector2(0.010, 0.006))
 	mat.set_shader_parameter("mix_amount", 0.45)
 	_water_material = mat

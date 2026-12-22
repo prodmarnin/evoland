@@ -29,7 +29,7 @@ void fragment() {
 	vec4 t2 = texture(water_tex, uv2);
 	vec3 col = mix(t1.rgb, t2.rgb, 0.45) * tint.rgb * 1.55;
 	float fresnel = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
-	col = mix(col, vec3(0.72, 0.88, 1.0), fresnel * 0.45);
+	col = mix(col, vec3(1.0, 0.86, 0.62), fresnel * 0.40);
 	float wave = sin(world_pos.x * 0.9 + TIME * 1.3) * sin(world_pos.z * 0.8 - TIME * 1.0);
 	float foam = smoothstep(0.76, 0.96, wave * 0.5 + 0.5 + (t1.r - t2.r) * 1.2) * foam_amount;
 	ALBEDO = mix(col, foam_color.rgb, foam);

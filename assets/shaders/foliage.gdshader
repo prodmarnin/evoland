@@ -10,7 +10,8 @@ uniform float wind_strength : hint_range(0.0, 0.5) = 0.16;
 uniform float wind_speed : hint_range(0.0, 6.0) = 1.5;
 uniform float backlight : hint_range(0.0, 1.0) = 0.22;
 uniform float use_alpha : hint_range(0.0, 1.0) = 1.0;
-uniform float saturation : hint_range(0.5, 2.0) = 1.25;
+uniform float saturation : hint_range(0.5, 2.0) = 1.35;
+uniform float warmth : hint_range(0.0, 1.0) = 0.30;
 uniform float color_variation : hint_range(0.0, 1.0) = 0.12;
 
 void vertex() {
@@ -27,6 +28,7 @@ void fragment() {
 	vec3 col = tex.rgb * tint;
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(luma), col, saturation);
+	col = mix(col, col * vec3(1.12, 1.0, 0.80), warmth);
 	float variation = 1.0 - color_variation * 0.5
 		+ color_variation * fract(sin(dot(UV, vec2(12.9898, 78.233))) * 43758.5453);
 	ALBEDO = col * variation;

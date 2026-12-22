@@ -6,14 +6,17 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 // насыщенность и псевдо-рельеф из яркости текстуры.
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform vec3 rock_color : source_color = vec3(0.42, 0.40, 0.37);
 uniform float slope_rock : hint_range(0.0, 1.0) = 0.55;
 uniform float cloud_shadow_strength : hint_range(0.0, 1.0) = 0.20;
 uniform float macro_variation : hint_range(0.0, 1.0) = 0.24;
-uniform float detail_strength : hint_range(0.0, 1.0) = 0.32;
-uniform float saturation : hint_range(0.5, 2.0) = 1.30;
-uniform float bump_strength : hint_range(0.0, 2.0) = 0.55;
+uniform float detail_strength : hint_range(0.0, 1.0) = 0.42;
+uniform float saturation : hint_range(0.5, 2.0) = 1.45;
+uniform float warmth : hint_range(0.0, 1.0) = 0.35;
+uniform float rock_uv_scale = 0.22;
+uniform float bump_strength : hint_range(0.0, 2.0) = 0.65;
 uniform float snow_line = 22.0;
 uniform float snow_softness = 6.0;
 uniform vec3 snow_color : source_color = vec3(0.86, 0.91, 0.96);
@@ -62,15 +65,19 @@ void fragment() {
 	tex = mix(tex, tex * (0.55 + detail * 1.05), detail_strength);
 	float luma = dot(tex, vec3(0.299, 0.587, 0.114));
 	tex = mix(vec3(luma), tex, saturation);
+	// Тёплая гамма: мир уходит в золотисто-янтарные оттенки.
+	tex = mix(tex, tex * vec3(1.14, 1.0, 0.78), warmth);
 	vec3 base = tex * tint * COLOR.rgb;
 	// Клеточная вариация оттенка и яркости.
 	float shade = 1.0 - macro_variation * 0.5 + macro_variation * cell_noise;
 	base *= shade;
-	// Скалы на крутых склонах.
+	// Скалы на крутых склонах: текстура камня, а не плоский цвет.
 	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
 	float rock_mix = smoothstep(slope_rock, slope_rock + 0.28, slope);
-	vec3 rock = rock_color * (0.78 + 0.32 * noise2(world_pos.xz * 0.35));
-	base = mix(base, rock, rock_mix * 0.85);
+	vec2 rock_uv = mix(world_pos.xz, vec2(world_pos.x + world_pos.z, world_pos.y), slope);
+	vec3 rock = texture(rock_tex, rock_uv * rock_uv_scale).rgb * rock_color * 1.25;
+	rock *= 0.80 + 0.40 * noise2(world_pos.xz * 0.35);
+	base = mix(base, rock, rock_mix * 0.90);
 	// Макро-вариация оттенка: трава не повторяется одинаково.
 	vec3 hue_var = vec3(
 		noise2(world_pos.xz * 0.045),
