@@ -51,6 +51,14 @@ func test_terrain_build_and_textures(t) -> bool:
 		if child is MultiMeshInstance3D:
 			multimeshes += 1
 	t.gt(multimeshes, 1, "деревья/камни/трава используют MultiMesh")
+	var prop_body: StaticBody3D = null
+	for child in terrain.get_children():
+		if child is StaticBody3D and str(child.name) == "PropCollision":
+			prop_body = child
+	t.check(prop_body != null, "3D-коллизия декора создана")
+	if prop_body != null:
+		t.gt(prop_body.get_child_count(), 0,
+			"у коллизии декора есть формы (%d)" % prop_body.get_child_count())
 	terrain.free()
 	return true
 

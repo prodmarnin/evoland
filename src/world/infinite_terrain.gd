@@ -205,6 +205,7 @@ func _build_chunk(key: Vector2i) -> void:
 	_add_multimesh(root, "CanopyTops", _canopy_mesh, _canopy_mat, canopy_top_transforms)
 	_add_multimesh(root, "Rocks", _rock_mesh, _rock_mat, rock_transforms)
 	_add_multimesh(root, "Grass", _grass_mesh, _grass_mat, grass_transforms)
+	terrain.build_prop_collision(root, trunk_transforms, rock_transforms, [] as Array[Transform3D])
 	chunks[key] = root
 	generated_count += 1
 	chunk_generated.emit(key, origin)

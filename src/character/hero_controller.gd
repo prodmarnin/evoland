@@ -43,6 +43,7 @@ var _pivot: Node3D = null
 var _parts: Dictionary = {}
 var _anim_time: float = 0.0
 var _hit_timer: float = 0.0
+var _collision_query: PhysicsShapeQueryParameters3D = null
 
 
 static func key_down(physical_key: Key, logical_key: Key, ru_keycode: int = 0) -> bool:
@@ -133,6 +134,48 @@ func apply_state(data: Dictionary) -> void:
 	if terrain != null:
 		position.y = terrain.sample_height(position.x, position.z)
 	_update_camera()
+
+
+func _move_with_collision(motion: Vector3) -> void:
+	# Если герой уже внутри препятствия (спавн/телепорт), не запираем его.
+	if _blocked_at(position):
+		position += motion
+		_clamp_to_world()
+		return
+	if not _blocked_at(position + motion):
+		position += motion
+		_clamp_to_world()
+		return
+	# Скольжение вдоль препятствия по осям.
+	var step_x := Vector3(motion.x, 0.0, 0.0)
+	if absf(step_x.x) > 0.0001 and not _blocked_at(position + step_x):
+		position += step_x
+	var step_z := Vector3(0.0, 0.0, motion.z)
+	if absf(step_z.z) > 0.0001 and not _blocked_at(position + step_z):
+		position += step_z
+	_clamp_to_world()
+
+
+func _blocked_at(target: Vector3) -> bool:
+	if not is_inside_tree() or terrain == null:
+		return false
+	var world := get_world_3d()
+	if world == null:
+		return false
+	var space := world.direct_space_state
+	if space == null:
+		return false
+	if _collision_query == null:
+		var capsule := CapsuleShape3D.new()
+		capsule.radius = 0.35
+		capsule.height = 1.5
+		_collision_query = PhysicsShapeQueryParameters3D.new()
+		_collision_query.shape = capsule
+		_collision_query.collision_mask = 2
+		_collision_query.collide_with_bodies = true
+		_collision_query.collide_with_areas = false
+	_collision_query.transform = Transform3D(Basis(), target + Vector3(0.0, 0.9, 0.0))
+	return not space.intersect_shape(_collision_query, 1).is_empty()
 
 
 func _clamp_to_world() -> void:
@@ -247,9 +290,7 @@ func _process(delta: float) -> void:
 	is_moving = move.length_squared() > 0.0001
 	if is_moving:
 		var speed: float = RUN_SPEED if is_running else WALK_SPEED
-		position.x += move.x * speed * delta
-		position.z += move.z * speed * delta
-		_clamp_to_world()
+		_move_with_collision(move * speed * delta)
 		facing = lerp_angle(facing, atan2(move.x, move.z), minf(1.0, delta * 12.0))
 	integrate_vertical(delta, key_down(KEY_SPACE, KEY_SPACE))
 	position.y = terrain.sample_height(position.x, position.z) + vertical_offset

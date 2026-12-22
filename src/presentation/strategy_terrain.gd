@@ -426,6 +426,44 @@ func _build_water() -> void:
 		add_child(river_node)
 
 
+func build_prop_collision(parent: Node3D, trunk_transforms: Array[Transform3D],
+		rock_transforms: Array[Transform3D], bush_transforms: Array[Transform3D]) -> StaticBody3D:
+	# Твёрдый декор: ствол + крона дерева, камни, кустарники. Трава и цветы
+	# остаются мягкими (сквозь них можно идти).
+	if parent == null:
+		return null
+	var body := StaticBody3D.new()
+	body.name = "PropCollision"
+	body.collision_layer = 2
+	body.collision_mask = 0
+	parent.add_child(body)
+	var trunk_shape := CylinderShape3D.new()
+	trunk_shape.radius = 0.30
+	trunk_shape.height = 2.2
+	var canopy_shape := BoxShape3D.new()
+	canopy_shape.size = Vector3(3.2, 2.4, 3.2)
+	var rock_shape := BoxShape3D.new()
+	rock_shape.size = Vector3(1.3, 1.0, 1.3)
+	var bush_shape := SphereShape3D.new()
+	bush_shape.radius = 0.75
+	for tr in trunk_transforms:
+		_add_collision_shape(body, trunk_shape, tr.origin, tr.basis.get_euler().y)
+		_add_collision_shape(body, canopy_shape, tr.origin + Vector3(0.0, 2.7, 0.0), 0.0)
+	for tr in rock_transforms:
+		_add_collision_shape(body, rock_shape, tr.origin, tr.basis.get_euler().y)
+	for tr in bush_transforms:
+		_add_collision_shape(body, bush_shape, tr.origin, 0.0)
+	return body
+
+
+func _add_collision_shape(body: StaticBody3D, shape: Shape3D, pos: Vector3, rot_y: float) -> void:
+	var shape_node := CollisionShape3D.new()
+	shape_node.shape = shape
+	shape_node.position = pos
+	shape_node.rotation.y = rot_y
+	body.add_child(shape_node)
+
+
 func _make_multimesh(node_name: String, mesh: Mesh, material: Material,
 		transforms: Array[Transform3D], custom_aabb: AABB) -> MultiMeshInstance3D:
 	var multimesh := MultiMesh.new()
@@ -612,3 +650,4 @@ func _build_props() -> void:
 			FOLIAGE_SHADER, "VEGETATION/oak_leaves_01.png", Color(0.22, 0.46, 0.20),
 			{"wind_strength": 0.14, "wind_speed": 1.4, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		_make_multimesh("Bushes", bush_mesh, bush_mat, bush_transforms, bounds)
+	build_prop_collision(self, trunk_transforms, rock_transforms, bush_transforms)

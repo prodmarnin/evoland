@@ -26,13 +26,31 @@ def hex_rgb(value: str) -> tuple[int, int, int]:
     return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
 
 
+def _minecraft_grade(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Minecraft-стиль: ярче, насыщеннее и теплее исходной рампы."""
+    r, g, b = (float(c) for c in rgb)
+    # Тёплый баланс: больше солнца в красном, меньше холода в синем.
+    r *= 1.06
+    g *= 1.00
+    b *= 0.90
+    # Насыщенность вокруг яркости.
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    sat = 1.18
+    r = luma + (r - luma) * sat
+    g = luma + (g - luma) * sat
+    b = luma + (b - luma) * sat
+    # Общий подъём яркости.
+    gain = 1.08
+    return tuple(max(0, min(255, int(round(c * gain)))) for c in (r, g, b))
+
+
 class Ramp:
     """Цветовая рампа материала от самой тёмной тени к самому светлому блику."""
 
     def __init__(self, *colors: str):
         if not colors:
             raise ValueError("Ramp: нужна хотя бы одна ступень")
-        self.colors = [hex_rgb(c) for c in colors]
+        self.colors = [_minecraft_grade(hex_rgb(c)) for c in colors]
 
     def __len__(self) -> int:
         return len(self.colors)
