@@ -36,7 +36,7 @@ static func make_material(rel_path: String, fallback_color: Color,
 		mat.albedo_color = fallback_color
 	mat.roughness = roughness
 	mat.metallic = 0.0
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if linear_filter \
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC if linear_filter \
 		else BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	if transparent:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

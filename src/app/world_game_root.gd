@@ -29,6 +29,7 @@ var hud: StrategyHud = null
 var state_panel: StatePanel = null
 var state_panel_open: bool = false
 var sun: DirectionalLight3D = null
+var fill_light: DirectionalLight3D = null
 var world_env: WorldEnvironment = null
 var hero: HeroController = null
 var hero_state: HeroState = null
@@ -103,52 +104,63 @@ func _create_environment() -> void:
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
+	sun.light_color = Color(1.0, 0.90, 0.72)
+	sun.light_energy = 1.55
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.2
 	sun.light_angular_distance = 0.6
 	sun.directional_shadow_max_distance = 420.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
+	# Холодный заполняющий свет с противоположной стороны: убирает «серые» тени.
+	fill_light = DirectionalLight3D.new()
+	fill_light.name = "FillLight"
+	fill_light.rotation_degrees = Vector3(-28.0, -145.0, 0.0)
+	fill_light.light_color = Color(0.55, 0.70, 1.0)
+	fill_light.light_energy = 0.50
+	fill_light.shadow_enabled = false
+	add_child(fill_light)
 	var env := Environment.new()
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = load("res://assets/shaders/sky.gdshader") as Shader
-	_sky_material.set_shader_parameter("top_color", Color(0.14, 0.36, 0.72))
-	_sky_material.set_shader_parameter("horizon_color", Color(0.62, 0.78, 0.92))
-	_sky_material.set_shader_parameter("ground_color", Color(0.10, 0.13, 0.15))
+	_sky_material.set_shader_parameter("top_color", Color(0.09, 0.32, 0.80))
+	_sky_material.set_shader_parameter("horizon_color", Color(0.72, 0.84, 0.96))
+	_sky_material.set_shader_parameter("ground_color", Color(0.10, 0.14, 0.12))
 	_sky_material.set_shader_parameter("cloud_color", MaterialLibrary.PALETTE[&"cloud"])
-	_sky_material.set_shader_parameter("cloud_shadow_color", Color(0.48, 0.55, 0.65))
+	_sky_material.set_shader_parameter("cloud_shadow_color", Color(0.42, 0.52, 0.66))
 	_sky_material.set_shader_parameter("cloud_cover", 0.35)
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.70, 0.78, 0.88)
-	env.ambient_light_energy = 0.62
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_energy = 1.05
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.18
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.62, 0.74, 0.86)
-	env.fog_density = 0.0022
-	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.55
+	env.fog_light_color = Color(0.68, 0.78, 0.90)
+	env.fog_density = 0.0006
+	env.fog_sky_affect = 0.20
+	env.fog_aerial_perspective = 0.20
 	env.ssao_enabled = true
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 1.3
 	env.ssao_power = 1.2
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.006
-	env.volumetric_fog_length = 96.0
-	env.volumetric_fog_ambient_inject = 0.15
-	env.volumetric_fog_sky_affect = 0.20
+	env.volumetric_fog_density = 0.0012
+	env.volumetric_fog_length = 64.0
+	env.volumetric_fog_ambient_inject = 0.20
+	env.volumetric_fog_sky_affect = 0.15
 	env.glow_enabled = true
 	env.glow_intensity = 0.22
 	env.glow_strength = 0.85
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.05
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.03
+	env.adjustment_saturation = 1.30
+	env.adjustment_contrast = 1.06
+	env.adjustment_brightness = 1.06
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
@@ -906,16 +918,18 @@ func _update_environment() -> void:
 	# Свет карты всегда дневной и читаемый (без мерцания суток на высоких скоростях);
 	# погода меняет облачность, туман и энергию солнца.
 	sun.rotation_degrees = Vector3(-54.0, 35.0, 0.0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_color = Color(1.0, 0.90, 0.72)
 	var precip: float = clampf(float(_weather.get("precipitation", 0.0)), 0.0, 1.0)
 	var kind := StringName(str(_weather.get("kind", &"clear")))
 	var overcast: float = clampf(precip * 0.9, 0.0, 0.65)
-	sun.light_energy = 1.22 * (1.0 - overcast * 0.5)
+	sun.light_energy = 1.42 * (1.0 - overcast * 0.45)
+	if fill_light != null:
+		fill_light.light_energy = 0.50 * (1.0 - overcast * 0.30)
 	var env: Environment = world_env.environment
 	if env == null:
 		return
-	var sky_top := Color(0.17, 0.42, 0.78)
-	var sky_horizon := Color(0.64, 0.80, 0.94)
+	var sky_top := Color(0.12, 0.38, 0.80)
+	var sky_horizon := Color(0.68, 0.82, 0.96)
 	if overcast > 0.0:
 		var cloud_top := Color(0.32, 0.37, 0.44) if kind != &"snow" else Color(0.60, 0.64, 0.70)
 		var cloud_horizon := Color(0.55, 0.60, 0.66) if kind != &"snow" else Color(0.78, 0.82, 0.88)
@@ -926,9 +940,8 @@ func _update_environment() -> void:
 		_sky_material.set_shader_parameter("horizon_color", sky_horizon)
 		_sky_material.set_shader_parameter("ground_color", sky_horizon.darkened(0.55))
 		_sky_material.set_shader_parameter("cloud_cover", clampf(0.28 + overcast * 0.85, 0.0, 1.0))
-	env.fog_light_color = sky_horizon.lerp(Color(0.68, 0.78, 0.88), 0.25)
-	env.ambient_light_energy = 0.72 - overcast * 0.16
-	env.ambient_light_color = Color(0.78, 0.84, 0.92)
+	env.fog_light_color = sky_horizon.lerp(Color(0.62, 0.74, 0.90), 0.35)
+	env.ambient_light_energy = 0.92 - overcast * 0.22
 
 
 func _refresh_hud() -> void:

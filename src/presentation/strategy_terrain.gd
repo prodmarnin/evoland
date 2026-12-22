@@ -7,7 +7,11 @@ const CELL_WORLD: float = 8.0
 const HEIGHT_SCALE: float = 0.75
 const UV_TEX_SCALE: float = 10.0
 const CORE_BLEND: float = 48.0
-const TERRACE_STEP: float = 1.5
+# Полублок: шаг высоты 0.75 (половина прежнего блока 1.5) и подклетки 4×4
+# мировых единицы, чтобы силуэт рельефа не был грубо-квадратным.
+const TERRACE_STEP: float = 0.75
+const SUB_CELLS: int = 2
+const SUB_SIZE: float = 4.0
 const CLIFF_TEXTURE: String = "STONE/stone_01.png"
 const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
 const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
@@ -108,8 +112,11 @@ func _build_heights() -> void:
 
 
 func sample_height(wx: float, wz: float) -> float:
-	# Воксельные террасы: игровая поверхность совпадает с видимой ступенью.
-	return roundf(smooth_height(wx, wz) / TERRACE_STEP) * TERRACE_STEP
+	# Полублоки: высота берётся по центру подклетки 4×4 и квантуется шагом 0.75,
+	# поэтому игровая поверхность точно совпадает с видимой гранью.
+	var sx: float = (floorf(wx / SUB_SIZE) + 0.5) * SUB_SIZE
+	var sz: float = (floorf(wz / SUB_SIZE) + 0.5) * SUB_SIZE
+	return roundf(smooth_height(sx, sz) / TERRACE_STEP) * TERRACE_STEP
 
 
 func smooth_height(wx: float, wz: float) -> float:
@@ -195,7 +202,8 @@ func _biome_material(biome: int) -> ShaderMaterial:
 	var idx: int = clampi(biome, 0, BIOME_TEXTURES.size() - 1)
 	var mat: ShaderMaterial = MaterialLibrary.make_shader_material(
 		TERRAIN_SHADER, BIOME_TEXTURES[idx], BIOME_FALLBACK_COLORS[idx],
-		{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.62,
+		{"tint": BIOME_FALLBACK_COLORS[idx].lerp(Color(1.0, 1.0, 1.0), 0.60),
+		 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.62,
 		 "cloud_shadow_strength": 0.20, "macro_variation": 0.24})
 	_biome_materials[biome] = mat
 	return mat
@@ -205,7 +213,8 @@ func _cliff_material_cached() -> ShaderMaterial:
 	if _cliff_material == null:
 		_cliff_material = MaterialLibrary.make_shader_material(
 			TERRAIN_SHADER, CLIFF_TEXTURE, Color(0.44, 0.42, 0.39),
-			{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.0,
+			{"tint": Color(0.92, 0.88, 0.82),
+			 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.0,
 			 "cloud_shadow_strength": 0.08, "macro_variation": 0.30})
 	return _cliff_material
 
@@ -240,14 +249,16 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 		[Vector2i(0, -1), Vector3(0.0, 0.0, -1.0)],
 		[Vector2i(0, 1), Vector3(0.0, 0.0, 1.0)],
 	]
-	for cz in range(origin_cell.y, origin_cell.y + size_cells.y):
-		for cx in range(origin_cell.x, origin_cell.x + size_cells.x):
-			var x0: float = float(cx) * CELL_WORLD
-			var z0: float = float(cz) * CELL_WORLD
-			var x1: float = x0 + CELL_WORLD
-			var z1: float = z0 + CELL_WORLD
-			var center_x: float = x0 + CELL_WORLD * 0.5
-			var center_z: float = z0 + CELL_WORLD * 0.5
+	var sub_origin := origin_cell * SUB_CELLS
+	var sub_end := (origin_cell + size_cells) * SUB_CELLS
+	for cz in range(sub_origin.y, sub_end.y):
+		for cx in range(sub_origin.x, sub_end.x):
+			var x0: float = float(cx) * SUB_SIZE
+			var z0: float = float(cz) * SUB_SIZE
+			var x1: float = x0 + SUB_SIZE
+			var z1: float = z0 + SUB_SIZE
+			var center_x: float = x0 + SUB_SIZE * 0.5
+			var center_z: float = z0 + SUB_SIZE * 0.5
 			var top: float = sample_height(center_x, center_z)
 			var biome: int = clampi(biome_at_world(center_x, center_z), 0, BIOME_TEXTURES.size() - 1)
 			if not buckets.has(biome):
@@ -263,8 +274,8 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 			for entry in neighbours:
 				var dir: Vector2i = entry[0]
 				var normal: Vector3 = entry[1]
-				var ntop: float = sample_height(center_x + float(dir.x) * CELL_WORLD,
-					center_z + float(dir.y) * CELL_WORLD)
+				var ntop: float = sample_height(center_x + float(dir.x) * SUB_SIZE,
+					center_z + float(dir.y) * SUB_SIZE)
 				if ntop >= top - 0.01:
 					continue
 				var shade: float = 0.58 + 0.12 * float(absi(cx + cz * 3) % 3) / 2.0
@@ -328,7 +339,7 @@ func _make_water_material() -> ShaderMaterial:
 	var tex: Texture2D = MaterialLibrary.load_texture("WATER/ocean_water_01.png")
 	if tex != null:
 		mat.set_shader_parameter("water_tex", tex)
-	mat.set_shader_parameter("tint", Color(0.16, 0.48, 0.64, 0.80))
+	mat.set_shader_parameter("tint", Color(0.10, 0.52, 0.72, 0.82))
 	mat.set_shader_parameter("flow", Vector2(0.010, 0.006))
 	mat.set_shader_parameter("mix_amount", 0.45)
 	_water_material = mat
@@ -449,7 +460,7 @@ func _build_props() -> void:
 							oak_transforms.append(Transform3D(canopy_basis, canopy_pos))
 						tree_count += 1
 				# Трава и цветы на лугах/в лесу.
-				if int((base_h / 7) % 100) < (55 if biome == MacroWorld.PLAINS else 32):
+				if int((base_h / 7) % 100) < (70 if biome == MacroWorld.PLAINS else 45):
 					var gcount: int = 1 + int((base_h / 31) % 2)
 					for gi in range(gcount):
 						var gh: int = _hash3(cx * 17 + gi, cz * 19 + gi, 37, macro.seed)
@@ -459,7 +470,7 @@ func _build_props() -> void:
 						var gs: float = 0.7 + float((gh / 10000) % 50) / 100.0
 						var gb := Basis(Vector3.UP, float(gh % 628) / 100.0).scaled(Vector3(gs, gs, gs))
 						var tr := Transform3D(gb, Vector3(gx, gy + 0.55 * gs, gz))
-						if (gh / 13) % 100 < 12:
+						if (gh / 13) % 100 < 22:
 							flower_transforms.append(tr)
 						else:
 							grass_transforms.append(tr)
