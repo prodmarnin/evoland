@@ -10,6 +10,10 @@ const SAVE_PATH: String = "user://saves/evoland_living_world.json"
 const TIME_SCALES: Array[int] = [1, 10, 100, 1000, 10000, 100000]
 const DEFAULT_TIME_SCALE_INDEX: int = 3
 const MAX_MONTH_STEPS_PER_FRAME: int = 2
+const HERO_MAX_PREDATORS: int = 6
+const RESOURCE_NODES_PER_ANCHOR: int = 4
+const VILLAGERS_PER_SETTLEMENT: int = 3
+const VILLAGER_NAMES: Array[String] = ["Ард", "Мира", "Тор", "Лея", "Гром", "Нива", "Орн", "Соль"]
 
 var macro_world: MacroWorld = null
 var world_sim: WorldSimulation = null
@@ -25,8 +29,17 @@ var state_panel: StatePanel = null
 var state_panel_open: bool = false
 var sun: DirectionalLight3D = null
 var world_env: WorldEnvironment = null
+var hero: HeroController = null
+var hero_state: HeroState = null
+var hero_hud: HeroHud = null
+var hero_mode: bool = false
+var gameplay_layer: Node3D = null
+var villagers: Array[Villager] = []
+var predators: Array[Predator] = []
+var resource_nodes: Array[ResourceNode] = []
+var _hero_spawn: Vector3 = Vector3.ZERO
 
-var _sky_material: ProceduralSkyMaterial = null
+var _sky_material: ShaderMaterial = null
 var _settlement_views: Dictionary = {}
 var _selected_cell: Vector2i = Vector2i(-1, -1)
 var _chronicle: Array[String] = []
@@ -93,15 +106,14 @@ func _create_environment() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
 	var env := Environment.new()
-	_sky_material = ProceduralSkyMaterial.new()
-	_sky_material.sky_top_color = Color(0.14, 0.36, 0.72)
-	_sky_material.sky_horizon_color = Color(0.62, 0.78, 0.92)
-	_sky_material.sky_curve = 0.12
-	_sky_material.ground_bottom_color = Color(0.05, 0.07, 0.09)
-	_sky_material.ground_horizon_color = Color(0.40, 0.50, 0.60)
-	_sky_material.ground_curve = 0.08
-	_sky_material.sun_angle_max = 22.0
-	_sky_material.sun_curve = 0.12
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = load("res://assets/shaders/sky.gdshader") as Shader
+	_sky_material.set_shader_parameter("top_color", Color(0.14, 0.36, 0.72))
+	_sky_material.set_shader_parameter("horizon_color", Color(0.62, 0.78, 0.92))
+	_sky_material.set_shader_parameter("ground_color", Color(0.10, 0.13, 0.15))
+	_sky_material.set_shader_parameter("cloud_color", MaterialLibrary.PALETTE[&"cloud"])
+	_sky_material.set_shader_parameter("cloud_shadow_color", Color(0.48, 0.55, 0.65))
+	_sky_material.set_shader_parameter("cloud_cover", 0.35)
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
 	env.background_mode = Environment.BG_SKY
@@ -113,14 +125,17 @@ func _create_environment() -> void:
 	env.tonemap_exposure = 1.12
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.62, 0.74, 0.86)
-	env.fog_density = 0.0014
+	env.fog_density = 0.0018
 	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.45
+	env.fog_aerial_perspective = 0.55
 	env.glow_enabled = true
 	env.glow_intensity = 0.18
 	env.glow_strength = 0.85
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.05
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.03
 	world_env = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
@@ -177,6 +192,7 @@ func _build_fresh_world(world_seed: int, start_months: int) -> void:
 	_ensure_player_state()
 	_sync_settlements()
 	_sync_fauna()
+	_rebuild_gameplay()
 	_chronicle.append("Мир создан (seed %d)" % world_seed)
 
 
@@ -363,6 +379,381 @@ func _sync_fauna() -> void:
 		_fauna_month = evolution.month_index
 
 
+static func _gameplay_hash(x: int, y: int, salt: int) -> int:
+	var h: int = salt & 0x7FFFFFFF
+	h = (h * 131 + (x & 0x7FFFFFFF)) & 0x7FFFFFFF
+	h = (h * 131 + (y & 0x7FFFFFFF)) & 0x7FFFFFFF
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
+	return h ^ (h >> 16)
+
+
+func _walkable(pos: Vector3) -> bool:
+	if macro_world == null or terrain == null:
+		return false
+	var cell: Vector2i = terrain.world_to_cell(pos.x, pos.z)
+	if not macro_world.in_bounds_cell(cell):
+		return false
+	var idx: int = macro_world.cell_index(cell)
+	return macro_world.elevation[idx] > macro_world.sea_level and macro_world.biome_id[idx] != MacroWorld.OCEAN
+
+
+func _nearest_settlement_distance(pos: Vector3) -> float:
+	var best: float = INF
+	if civilization == null or terrain == null:
+		return best
+	for settlement in civilization.settlements:
+		var center: Vector3 = terrain.cell_center_world(settlement["cell"])
+		best = minf(best, Vector2(center.x - pos.x, center.z - pos.z).length())
+	return best
+
+
+func _rebuild_gameplay() -> void:
+	hero_mode = false
+	if hero_hud != null and is_instance_valid(hero_hud):
+		hero_hud.visible = false
+		remove_child(hero_hud)
+		hero_hud.queue_free()
+	if gameplay_layer != null and is_instance_valid(gameplay_layer):
+		remove_child(gameplay_layer)
+		gameplay_layer.queue_free()
+	hero = null
+	hero_state = null
+	hero_hud = null
+	gameplay_layer = null
+	villagers.clear()
+	predators.clear()
+	resource_nodes.clear()
+	if terrain == null:
+		return
+	if hud != null:
+		hud.visible = true
+	if camera_rig != null:
+		camera_rig.input_blocked = state_panel_open
+		if camera_rig.camera != null:
+			camera_rig.camera.current = true
+	gameplay_layer = Node3D.new()
+	gameplay_layer.name = "Gameplay"
+	add_child(gameplay_layer)
+	_hero_spawn = terrain.cell_center_world(_selected_cell)
+	hero = HeroController.new()
+	hero.name = "Hero"
+	gameplay_layer.add_child(hero)
+	hero.setup(terrain)
+	hero.place_at(_hero_spawn)
+	hero.attack_performed.connect(_on_hero_attack)
+	hero.interact_requested.connect(_on_hero_interact)
+	hero_state = HeroState.new()
+	hero_state.add_resource(&"wood", 2)
+	hero_hud = HeroHud.new()
+	hero_hud.name = "HeroHUD"
+	add_child(hero_hud)
+	hero_hud.setup()
+	hero_hud.visible = false
+	hero_hud.refresh(hero_state, "", _hero_quest_text())
+	_spawn_villagers()
+	_spawn_resources()
+	_spawn_predators()
+
+
+func _spawn_villagers() -> void:
+	if civilization == null or gameplay_layer == null or terrain == null:
+		return
+	var roles: Array[StringName] = [&"elder", &"merchant", &"villager"]
+	for si in range(civilization.settlements.size()):
+		var settlement: Dictionary = civilization.settlements[si]
+		var cell: Vector2i = settlement["cell"]
+		var center: Vector3 = terrain.cell_center_world(cell)
+		var state: Dictionary = civilization.states.get(settlement["state_id"], {})
+		var state_index: int = maxi(civilization.state_order.find(settlement["state_id"]), 0)
+		var color: Color = SettlementView.STATE_COLORS[
+			clampi(state_index, 0, SettlementView.STATE_COLORS.size() - 1)]
+		for vi in range(VILLAGERS_PER_SETTLEMENT):
+			var h: int = _gameplay_hash(cell.x * 11 + si, cell.y * 7 + vi, 31)
+			var angle: float = float(h % 628) / 100.0
+			var radius: float = 3.2 + float((h / 7) % 26) / 10.0
+			var pos := Vector3(center.x + cos(angle) * radius, 0.0,
+				center.z + sin(angle) * radius)
+			if not _walkable(pos):
+				continue
+			var villager := Villager.new()
+			villager.name = "Villager_%d_%d" % [si, vi]
+			gameplay_layer.add_child(villager)
+			villager.setup(terrain, pos, roles[vi % roles.size()],
+				VILLAGER_NAMES[h % VILLAGER_NAMES.size()], str(settlement["name"]),
+				str(state.get("name", "")), state_index, color, h)
+			villagers.append(villager)
+
+
+func _spawn_resources() -> void:
+	if gameplay_layer == null or terrain == null:
+		return
+	var anchors: Array[Vector3] = [_hero_spawn]
+	if civilization != null:
+		for settlement in civilization.settlements:
+			anchors.append(terrain.cell_center_world(settlement["cell"]))
+	for ai in range(anchors.size()):
+		var anchor: Vector3 = anchors[ai]
+		for ri in range(RESOURCE_NODES_PER_ANCHOR):
+			var h: int = _gameplay_hash(ai * 13 + ri, ri * 29 + 5, 71)
+			var angle: float = float(h % 628) / 100.0
+			var radius: float = 9.0 + float((h / 7) % 14)
+			var pos := Vector3(anchor.x + cos(angle) * radius, 0.0,
+				anchor.z + sin(angle) * radius)
+			if not _walkable(pos):
+				continue
+			var node := ResourceNode.new()
+			node.name = "Resource_%d_%d" % [ai, ri]
+			gameplay_layer.add_child(node)
+			node.setup(terrain,
+				ResourceNode.Kind.TREE if ri % 2 == 0 else ResourceNode.Kind.ROCK, pos, h)
+			resource_nodes.append(node)
+
+
+func _spawn_predators() -> void:
+	if gameplay_layer == null or macro_world == null or hero == null or terrain == null:
+		return
+	var forest_cells: Array[Vector2i] = []
+	for cz in range(macro_world.grid_height):
+		for cx in range(macro_world.grid_width):
+			var cell := Vector2i(cx, cz)
+			var idx: int = macro_world.cell_index(cell)
+			if macro_world.biome_id[idx] == MacroWorld.FOREST and macro_world.elevation[idx] > macro_world.sea_level:
+				forest_cells.append(cell)
+	var spawned: int = 0
+	if not forest_cells.is_empty():
+		var step: int = maxi(1, forest_cells.size() / HERO_MAX_PREDATORS)
+		for i in range(0, forest_cells.size(), step):
+			if spawned >= HERO_MAX_PREDATORS:
+				break
+			var center: Vector3 = terrain.cell_center_world(forest_cells[i])
+			if _nearest_settlement_distance(center) < 20.0:
+				continue
+			_spawn_predator_at(center, spawned)
+			spawned += 1
+	if spawned == 0:
+		_spawn_predator_at(_hero_spawn + Vector3(18.0, 0.0, 18.0), 0)
+
+
+func _spawn_predator_at(pos: Vector3, index: int) -> void:
+	if not _walkable(pos):
+		return
+	var h: int = _gameplay_hash(int(pos.x), int(pos.z), 97)
+	var predator := Predator.new()
+	predator.name = "Predator_%d" % index
+	gameplay_layer.add_child(predator)
+	predator.setup(terrain, pos, hero, h)
+	predator.attacked_hero.connect(_on_hero_damaged)
+	predators.append(predator)
+
+
+func _set_hero_mode(active: bool) -> void:
+	if hero == null or hero_hud == null or hero_state == null:
+		return
+	if active and state_panel_open:
+		_set_state_panel_open(false)
+	hero_mode = active
+	hero.set_active(active)
+	if camera_rig != null:
+		camera_rig.input_blocked = active or state_panel_open
+		if camera_rig.camera != null:
+			camera_rig.camera.current = not active
+	if hud != null:
+		hud.visible = not active
+	hero_hud.visible = active
+	if active:
+		_time_scale_index = 0
+		if hud != null:
+			hud.set_time_state(_paused, _current_scale())
+		if DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		hero_hud.refresh(hero_state, _hero_prompt(), _hero_quest_text())
+	else:
+		if DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if state_panel_open:
+			_set_state_panel_open(false)
+
+
+func _use_potion() -> void:
+	if hero_state == null or hero_hud == null:
+		return
+	if hero_state.use_potion():
+		hero_hud.show_message("Зелье выпито · здоровье %d" % int(round(hero_state.health)))
+	else:
+		hero_hud.show_message("Нет зелья или здоровье полное")
+
+
+func _hero_quest_text() -> String:
+	if hero_state == null:
+		return ""
+	var text: String = hero_state.quest_text()
+	var objective: String = _hero_objective()
+	if objective != "":
+		text += "\n" + objective
+	return text
+
+
+func _hero_objective() -> String:
+	if civilization == null or hero == null or terrain == null or civilization.settlements.is_empty():
+		return ""
+	var best: float = INF
+	var settlement_name := ""
+	for settlement in civilization.settlements:
+		var center: Vector3 = terrain.cell_center_world(settlement["cell"])
+		var d: float = Vector2(center.x - hero.position.x, center.z - hero.position.z).length()
+		if d < best:
+			best = d
+			settlement_name = str(settlement["name"])
+	return "Ближайшее поселение: %s · %d м" % [settlement_name, int(round(best))]
+
+
+func _hero_prompt() -> String:
+	if hero == null or not hero_mode:
+		return ""
+	var best: String = ""
+	var best_dist: float = INF
+	for villager in villagers:
+		if not is_instance_valid(villager):
+			continue
+		var d: float = hero.position.distance_to(villager.position)
+		if d < 3.2 and d < best_dist:
+			best_dist = d
+			best = villager.interaction_prompt()
+	for node in resource_nodes:
+		if not is_instance_valid(node):
+			continue
+		var d: float = hero.position.distance_to(node.position)
+		if d < 2.8 and d < best_dist:
+			best_dist = d
+			best = node.interaction_prompt()
+	return best
+
+
+func _on_hero_interact() -> void:
+	if hero == null or hero_state == null or hero_hud == null:
+		return
+	var nearest_villager: Villager = null
+	var best: float = 3.2
+	for villager in villagers:
+		if not is_instance_valid(villager):
+			continue
+		var d: float = hero.position.distance_to(villager.position)
+		if d < best:
+			best = d
+			nearest_villager = villager
+	if nearest_villager != null:
+		_talk_to(nearest_villager)
+		return
+	var nearest_node: ResourceNode = null
+	best = 2.8
+	for node in resource_nodes:
+		if not is_instance_valid(node):
+			continue
+		var d: float = hero.position.distance_to(node.position)
+		if d < best:
+			best = d
+			nearest_node = node
+	if nearest_node != null:
+		var amount: int = nearest_node.harvest()
+		if amount > 0:
+			var res_id: StringName = nearest_node.resource_id()
+			hero_state.add_resource(res_id, amount)
+			hero_hud.show_message("Получено: %s +%d" % [
+				"дерево" if res_id == &"wood" else "камень", amount])
+		else:
+			hero_hud.show_message("Ресурс ещё восстанавливается")
+
+
+func _talk_to(villager: Villager) -> void:
+	if villager == null or hero_state == null or hero_hud == null:
+		return
+	match villager.role:
+		&"elder":
+			if hero_state.quest_stage == HeroState.QUEST_NONE:
+				hero_state.accept_quest()
+				hero_hud.show_message("Старейшина: «Принеси %d дерева — награда %d монет»" % [
+					HeroState.QUEST_TARGET, HeroState.QUEST_REWARD])
+			elif hero_state.quest_stage == HeroState.QUEST_ACTIVE:
+				if hero_state.complete_quest():
+					hero_hud.show_message("Задание выполнено! +%d монет, уровень %d" % [
+						HeroState.QUEST_REWARD, hero_state.level])
+				else:
+					hero_hud.show_message("Старейшина: «Дерево %d/%d»" % [
+						hero_state.resource_count(&"wood"), HeroState.QUEST_TARGET])
+			else:
+				hero_hud.show_message("Старейшина: «Мир живёт своей жизнью, путник»")
+		&"merchant":
+			var earned: int = hero_state.sell_all(&"wood", 2)
+			if earned > 0:
+				hero_hud.show_message("Торговец купил дерево: +%d монет" % earned)
+			elif hero_state.buy_blade():
+				hero_hud.show_message("Куплен лучший клинок · урон %d" % int(hero_state.attack_damage()))
+			elif hero_state.buy_potion():
+				hero_hud.show_message("Куплено зелье (%d в сумке)" % hero_state.potions)
+			else:
+				hero_hud.show_message("Торговец: «Принеси дерево или монеты»")
+		_:
+			hero_hud.show_message("%s из %s: «Государство %s растёт»" % [
+				villager.display_name, villager.settlement_name, villager.state_name])
+
+
+func _on_hero_attack() -> void:
+	if hero == null or hero_state == null:
+		return
+	var forward: Vector3 = hero.forward_dir()
+	var damage: float = hero_state.attack_damage()
+	for predator in predators:
+		if not is_instance_valid(predator) or not predator.is_alive():
+			continue
+		var to: Vector3 = predator.position - hero.position
+		to.y = 0.0
+		if to.length() > 3.4:
+			continue
+		if to.length() > 0.01 and forward.dot(to.normalized()) < 0.1:
+			continue
+		if predator.take_hit(damage):
+			hero_state.coins += 5
+			if hero_hud != null:
+				hero_hud.show_message("Хищник повержен · +5 монет")
+
+
+func _on_hero_damaged(amount: float) -> void:
+	if hero_state == null or hero == null:
+		return
+	hero.flash_hit()
+	if hero_state.take_damage(amount):
+		_respawn_hero()
+	elif hero_hud != null:
+		hero_hud.show_message("Удар! Здоровье %d" % int(round(hero_state.health)))
+
+
+func _respawn_hero() -> void:
+	if hero_state == null or hero == null:
+		return
+	hero_state.heal(hero_state.max_health)
+	hero_state.coins = maxi(0, hero_state.coins - 5)
+	hero.place_at(_hero_spawn)
+	hero.vertical_offset = 0.0
+	hero.vertical_velocity = 0.0
+	if hero_hud != null:
+		hero_hud.show_message("Герой возрождён у поселения (−5 монет)")
+
+
+func _restore_hero_state(data: Dictionary) -> void:
+	if hero == null or hero_state == null:
+		return
+	var raw_state: Variant = data.get("state", {})
+	if typeof(raw_state) == TYPE_DICTIONARY:
+		hero_state.deserialize(raw_state)
+	var raw_pos: Variant = data.get("position", {})
+	if typeof(raw_pos) == TYPE_DICTIONARY:
+		hero.apply_state(raw_pos)
+	if bool(data.get("mode", false)):
+		_set_hero_mode(true)
+	if hero_hud != null:
+		hero_hud.refresh(hero_state, _hero_prompt(), _hero_quest_text())
+
+
 func _on_cell_selected(cell: Vector2i) -> void:
 	if not macro_world.in_bounds_cell(cell):
 		return
@@ -415,7 +806,11 @@ func _refresh_weather(force: bool = false) -> void:
 	if clock == null or macro_world == null:
 		return
 	var cell: Vector2i = _selected_cell
-	if camera_rig != null and terrain != null:
+	if hero_mode and hero != null and terrain != null:
+		var hero_cell: Vector2i = terrain.world_to_cell(hero.position.x, hero.position.z)
+		if hero_cell.x >= 0:
+			cell = hero_cell
+	elif camera_rig != null and terrain != null:
 		var cam_cell: Vector2i = terrain.world_to_cell(camera_rig.focus.x, camera_rig.focus.y)
 		if cam_cell.x >= 0:
 			cell = cam_cell
@@ -451,10 +846,10 @@ func _update_environment() -> void:
 		sky_top = sky_top.lerp(cloud_top, overcast)
 		sky_horizon = sky_horizon.lerp(cloud_horizon, overcast)
 	if _sky_material != null:
-		_sky_material.sky_top_color = sky_top
-		_sky_material.sky_horizon_color = sky_horizon
-		_sky_material.ground_horizon_color = sky_horizon.darkened(0.32)
-		_sky_material.ground_bottom_color = Color(0.10, 0.13, 0.15)
+		_sky_material.set_shader_parameter("top_color", sky_top)
+		_sky_material.set_shader_parameter("horizon_color", sky_horizon)
+		_sky_material.set_shader_parameter("ground_color", sky_horizon.darkened(0.55))
+		_sky_material.set_shader_parameter("cloud_cover", clampf(0.28 + overcast * 0.85, 0.0, 1.0))
 	env.fog_light_color = sky_horizon.lerp(Color(0.68, 0.78, 0.88), 0.25)
 	env.ambient_light_energy = 0.72 - overcast * 0.16
 	env.ambient_light_color = Color(0.78, 0.84, 0.92)
@@ -483,6 +878,8 @@ func _process(delta: float) -> void:
 	if _hud_timer >= 0.15:
 		_hud_timer = 0.0
 		_refresh_hud()
+	if hero_mode and hero_hud != null and hero_state != null:
+		hero_hud.refresh(hero_state, _hero_prompt(), _hero_quest_text())
 
 
 func _update_months(max_steps: int) -> void:
@@ -541,12 +938,28 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key: int = _input_key(event)
+	if key == KEY_F or key == KEY_TAB:
+		_set_hero_mode(not hero_mode)
+		return
 	if key == KEY_G:
 		_set_state_panel_open(not state_panel_open)
 		return
 	if state_panel_open:
 		if key == KEY_ESCAPE:
 			_set_state_panel_open(false)
+		return
+	if hero_mode:
+		match key:
+			KEY_ESCAPE:
+				_set_hero_mode(false)
+			KEY_T:
+				_on_speed_cycle()
+			KEY_R:
+				_use_potion()
+			KEY_F5:
+				_save_game()
+			KEY_F9:
+				_load_game()
 		return
 	match key:
 		KEY_T:
@@ -585,7 +998,11 @@ func _set_state_panel_open(open: bool) -> void:
 		return
 	state_panel_open = open
 	if camera_rig != null:
-		camera_rig.input_blocked = open
+		camera_rig.input_blocked = open or hero_mode
+	if hero != null and hero_mode:
+		hero.set_active(not open)
+	if hero_mode and DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 	if open:
 		if state_panel == null:
 			state_panel = StatePanel.new()
@@ -711,8 +1128,15 @@ func _save_game() -> void:
 	if macro_world == null or clock == null or evolution == null or civilization == null:
 		return
 	var camera_state: Dictionary = camera_rig.get_state() if camera_rig != null else {}
+	var hero_data: Dictionary = {}
+	if hero != null and hero_state != null:
+		hero_data = {
+			"state": hero_state.serialize(),
+			"position": hero.get_state(),
+			"mode": hero_mode,
+		}
 	var data: Dictionary = StrategySaveManager.build_state(
-		macro_world, clock, evolution, civilization, camera_state, _selected_cell)
+		macro_world, clock, evolution, civilization, camera_state, _selected_cell, hero_data)
 	var error: Error = StrategySaveManager.save_atomic(_save_path, data)
 	if hud != null:
 		hud.show_status("Сохранено: %s" % _save_path if error == OK else "Ошибка сохранения: код %d" % error)
@@ -785,6 +1209,9 @@ func _load_game() -> void:
 	if state_panel != null:
 		state_panel.setup(civilization, macro_world, civilization.player_state_id)
 		state_panel.visible = state_panel_open
+	_rebuild_gameplay()
+	if loaded.has("hero") and typeof(loaded["hero"]) == TYPE_DICTIONARY:
+		_restore_hero_state(loaded["hero"])
 	_refresh_weather(true)
 	_update_environment()
 	_refresh_hud()

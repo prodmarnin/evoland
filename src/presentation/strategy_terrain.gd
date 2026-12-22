@@ -6,6 +6,8 @@ extends Node3D
 const CELL_WORLD: float = 8.0
 const HEIGHT_SCALE: float = 0.75
 const UV_TEX_SCALE: float = 10.0
+const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
+const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
 const BIOME_NAMES: Array[String] = ["океан", "берег", "равнины", "лес", "пустыня", "тундра", "горы"]
 const BIOME_TEXTURES: Array[String] = [
 	"WATER/underwater_ground_01.png",
@@ -188,9 +190,10 @@ func _build_terrain_meshes() -> void:
 		var node := MeshInstance3D.new()
 		node.name = "Terrain_%s" % (BIOME_NAMES[biome] if biome < BIOME_NAMES.size() else str(biome))
 		node.mesh = mesh
-		var mat: StandardMaterial3D = MaterialLibrary.make_material(
-			BIOME_TEXTURES[biome], BIOME_FALLBACK_COLORS[biome], 0.95, false, false, true, true, true)
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+			TERRAIN_SHADER, BIOME_TEXTURES[biome], BIOME_FALLBACK_COLORS[biome],
+			{"rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.55,
+			 "cloud_shadow_strength": 0.20, "macro_variation": 0.24})
 		node.material_override = mat
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(node)
@@ -362,8 +365,9 @@ func _build_props() -> void:
 		var bark_mat: StandardMaterial3D = MaterialLibrary.make_material(
 			"WOOD/oak_bark_01.png", Color(0.38, 0.26, 0.16), 0.95)
 		_make_multimesh("TreeTrunks", trunk_mesh, bark_mat, trunk_transforms, bounds)
-		var leaf_mat: StandardMaterial3D = MaterialLibrary.make_material(
-			"VEGETATION/oak_leaves_01.png", Color(0.24, 0.48, 0.22), 0.9, true, false, true, true)
+		var leaf_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+			FOLIAGE_SHADER, "VEGETATION/oak_leaves_01.png", Color(0.24, 0.48, 0.22),
+			{"wind_strength": 0.10, "wind_speed": 1.2, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		if not oak_transforms.is_empty():
 			var oak_mesh := SphereMesh.new()
 			oak_mesh.radius = 1.8
@@ -378,8 +382,9 @@ func _build_props() -> void:
 			pine_mesh.height = 3.2
 			pine_mesh.radial_segments = 7
 			pine_mesh.rings = 1
-			var pine_mat: StandardMaterial3D = MaterialLibrary.make_material(
-				"VEGETATION/pine_leaves_01.png", Color(0.18, 0.40, 0.22), 0.9, true, false, true, true)
+			var pine_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+				FOLIAGE_SHADER, "VEGETATION/pine_leaves_01.png", Color(0.18, 0.40, 0.22),
+				{"wind_strength": 0.07, "wind_speed": 1.0, "alpha_scissor": 0.45, "use_alpha": 1.0})
 			_make_multimesh("PineCanopies", pine_mesh, pine_mat, pine_transforms, bounds)
 	if not rock_transforms.is_empty():
 		var rock_mesh := SphereMesh.new()
@@ -393,12 +398,14 @@ func _build_props() -> void:
 	if not grass_transforms.is_empty():
 		var grass_mesh := QuadMesh.new()
 		grass_mesh.size = Vector2(1.10, 0.95)
-		var grass_mat: StandardMaterial3D = MaterialLibrary.make_material(
-			"VEGETATION/grass_01.png", Color(0.35, 0.55, 0.25), 0.95, true, false, true, true)
+		var grass_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+			FOLIAGE_SHADER, "VEGETATION/grass_01.png", Color(0.35, 0.55, 0.25),
+			{"wind_strength": 0.20, "wind_speed": 1.8, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		_make_multimesh("Grass", grass_mesh, grass_mat, grass_transforms, bounds)
 	if not flower_transforms.is_empty():
 		var flower_mesh := QuadMesh.new()
 		flower_mesh.size = Vector2(0.75, 0.75)
-		var flower_mat: StandardMaterial3D = MaterialLibrary.make_material(
-			"VEGETATION/flowers_yellow_01.png", Color(0.90, 0.80, 0.35), 0.9, true, false, true, true)
+		var flower_mat: ShaderMaterial = MaterialLibrary.make_shader_material(
+			FOLIAGE_SHADER, "VEGETATION/flowers_yellow_01.png", Color(0.90, 0.80, 0.35),
+			{"wind_strength": 0.14, "wind_speed": 1.6, "alpha_scissor": 0.45, "use_alpha": 1.0})
 		_make_multimesh("Flowers", flower_mesh, flower_mat, flower_transforms, bounds)

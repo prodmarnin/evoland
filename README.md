@@ -29,11 +29,17 @@ godot --path . -- --seed=42 --months=360
 - `Q` / `E` — поворот камеры, `ПКМ` + мышь — свободное вращение
 - колесо мыши — приближение/отдаление
 - `ЛКМ` — выбрать макро-клетку (карточка клетки справа внизу)
+- `F` / `Tab` — режим героя от третьего лица (в нём время переключается на `1×`)
 - `Пробел` — пауза, `T` — скорость времени `1× → 10× → 100× → 1000× → 10000× → 100000×`
 - `G` — панель государства (налог, законы, технологии, торговля/война/мир, армия, AI)
 - `F5` / `F9` — сохранить/загрузить `user://saves/evoland_living_world.json`
 - кнопка `+10 лет` — быстро перемотать симуляцию на 10 лет вперёд
-- `Esc` — закрыть панель государства
+- `Esc` — закрыть панель государства / выйти из режима героя
+
+В режиме героя: `WASD` — идти (RU-раскладка работает), `Shift` — бег,
+`Space` — прыжок, мышь — камера, колесо — зум, `ЛКМ` — удар, `E` — говорить
+или добывать, `R` — выпить зелье, `G` — панель государства, `F`/`Tab`/`Esc` —
+вернуться к обзору.
 
 ## Что в игре
 
@@ -48,6 +54,12 @@ godot --path . -- --seed=42 --months=360
   населением.
 - **Фауна:** стада и хищники на клетках максимальной популяции — низкополигональные
   звери с текстурами `CREATURES`, разумные виды с золотой короной.
+- **Режим героя (`F`/`Tab`):** третье лицо на том же рельефе — ходьба, бег,
+  прыжок, орбитальная камера и удар. В поселениях живут старейшина, торговец и
+  жители: задание на дерево, продажа ресурсов, покупка зелий и улучшение клинка.
+  Вокруг поселений и точки старта есть добываемые деревья/валуны, в лесах
+  охотятся хищники (преследуют, кусают, возрождаются через 30 с). Своё HUD:
+  здоровье, уровень, монеты, ресурсы, задание и подсказка ближайшего поселения.
 - **Симуляция:** `WorldSimulation` (эволюция → цивилизация → AI), сезоны и
   погода, налоги/законы/технологии, дипломатия/торговля/война/армия (M2–M3).
 - **HUD:** верхняя панель (дата, сезон, погода, скорость, пауза, `+10 лет`,
@@ -76,9 +88,10 @@ godot --headless --path . --script res://tools/evolution_benchmark.gd -- --years
 godot --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20
 ```
 
-Текущие показатели: **2047 проверок Godot / 157 тестов в 36 файлах**, 15
+Текущие показатели: **2120 проверок Godot / 165 тестов в 38 файлах**, 15
 Python-тестов, `input_smoke` (`w=45.28 s=-45.28 d=45.28 a=-45.28 ru=45.28 ...
-failures=0`), `m3_reference` (seed 2026/42, 60 лет — 2 государства, 4 поселения,
+hero_moved=1.99 villagers=12 resources=19 predators=6 failures=0`),
+`m3_reference` (seed 2026/42, 60 лет — 2 государства, 4 поселения,
 14 технологий, AI-торговля, 0 провалов), windowed Vulkan Forward+ на NVIDIA
 P106-100 без ошибок.
 
@@ -89,16 +102,23 @@ src/app/world_game_root.gd        главная сцена «Живой мир�
 src/presentation/                 StrategyTerrain, StrategyCamera, MaterialLibrary
 src/civilization/settlement_view  низкополигональные поселения
 src/evolution/fauna_view.gd       низкополигональная фауна на карте
+src/character/hero_controller.gd  герой от третьего лица (ходьба, камера, бой)
+src/character/hero_state.gd       здоровье, ресурсы, задание, магазин и зелья
+src/character/villager.gd         жители поселений (старейшина/торговец)
+src/character/predator.gd         хищники, преследование и бой
+src/character/resource_node.gd    добываемые деревья и валуны
+src/character/humanoid_builder.gd общий низкополигональный гуманоид
+src/ui/hero_hud.gd                HUD режима героя
 src/evolution/                    геном, виды, EvolutionEngine (M2)
 src/civilization/                 CivilizationEngine (M3) и legacy-материализатор
 src/economy/ politics/ ai/        экономика, технологии DAG, StateAI (M3)
-src/save/strategy_save_manager.gd сохранение живого мира (сейв/лоад с камерой)
+src/save/strategy_save_manager.gd сохранение живого мира (+ необязательный герой)
 src/save/save_manager.gd          legacy-сохранения воксельного слоя v3
 src/ui/strategy_hud.gd            HUD обзора
 src/ui/state_panel.gd             панель государства (сводка/карта/ledger/технологии)
 assets/textures/EVOLAND_TEXTURES/  библиотека 787 текстур (используется напрямую)
-assets/shaders/water.gdshader     анимированная вода
-src/voxel/, src/character/, src/world/  legacy-слой M1 (тесты, в игре не используется)
+assets/shaders/                   terrain/foliage/character/sky/water шейдеры
+src/voxel/, src/character/player_controller.gd, src/world/  legacy-слой M1 (тесты)
 tests/ tools/ docs/
 ```
 

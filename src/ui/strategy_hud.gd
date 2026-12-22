@@ -220,7 +220,7 @@ func _build() -> void:
 	hint.offset_top = -40.0
 	hint.offset_bottom = -10.0
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.text = "ЛКМ — клетка · ПКМ — вращать · Колесо — зум · WASD — камера · Q/E — поворот · Пробел — пауза · T — скорость · G — государство · F5/F9 — сейв/лоад"
+	hint.text = "ЛКМ — клетка · ПКМ — вращать · Колесо — зум · WASD — камера · Q/E — поворот · F — герой · Пробел — пауза · T — скорость · G — государство · F5/F9 — сейв/лоад"
 	_style_label(hint, 13, Color(0.88, 0.91, 0.95))
 	_root.add_child(hint)
 

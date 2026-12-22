@@ -5,6 +5,7 @@ extends Node3D
 
 const MAX_GROUPS: int = 8
 const ANIMALS_PER_GROUP: int = 2
+const CHARACTER_SHADER: String = "res://assets/shaders/character.gdshader"
 const ROLE_MATERIALS := {
 	"grazer": ["CREATURES/deer_fur_01.png", Color(0.62, 0.46, 0.32)],
 	"scavenger": ["CREATURES/bear_fur_01.png", Color(0.38, 0.30, 0.25)],
@@ -17,7 +18,7 @@ var macro: MacroWorld = null
 var _root: Node3D = null
 var _groups: Array[Dictionary] = []
 var _materials: Dictionary = {}
-var _accent: StandardMaterial3D = null
+var _accent: ShaderMaterial = null
 
 
 func setup(p_terrain: StrategyTerrain, p_macro: MacroWorld) -> void:
@@ -35,10 +36,12 @@ func _ensure_materials() -> void:
 		return
 	for role in ROLE_MATERIALS.keys():
 		var info: Array = ROLE_MATERIALS[role]
-		_materials[role] = MaterialLibrary.make_material(
-			str(info[0]), info[1] as Color, 0.92, false, false, false, true)
-	_accent = MaterialLibrary.make_material(
-		"EQUIPMENT/gold_inlay_01.png", Color(0.9, 0.78, 0.35), 0.6, false, false, true, true)
+		_materials[role] = MaterialLibrary.make_shader_material(
+			CHARACTER_SHADER, str(info[0]), info[1] as Color,
+			{"rim_strength": 0.24, "roughness": 0.84})
+	_accent = MaterialLibrary.make_shader_material(
+		CHARACTER_SHADER, "EQUIPMENT/gold_inlay_01.png", Color(0.9, 0.78, 0.35),
+		{"rim_strength": 0.45, "roughness": 0.55})
 
 
 static func _hash3(x: int, y: int, z: int, salt: int) -> int:

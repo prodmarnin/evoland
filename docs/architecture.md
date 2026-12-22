@@ -82,3 +82,16 @@ M3: `TechnologyRegistry` (JSON-DAG из 7 технологий), `EconomyEngine`
 Проверки: 2047 проверок Godot / 157 тестов в 36 файлах, 15 Python-тестов,
 `input_smoke` (WASD/RU/Q-E) и `m3_reference` зелёные, windowed Vulkan P106-100
 снял кадр 1280×720 без ошибок (26 973 цвета).
+
+## Режим героя и визуальный стиль (2026-12-22, ADR-0008)
+
+Поверх «Живого мира» добавлен играбельный слой от третьего лица:
+`HeroController` (ходьба/бег/прыжок по высотной сетке, орбитальная камера,
+удар), `HeroState`, `Villager`, `ResourceNode`, `Predator`, `HeroHud` и
+переключение `F`/`Tab` в `WorldGameRoot`. Секция `hero` в сейве
+`StrategySaveManager` необязательна (версия 1 совместима со старыми сейвами).
+Шейдеры `terrain`/`foliage`/`character`/`sky` подключены к ландшафту,
+растительности, персонажам/фауне и небу; палитра Evoland — в
+`MaterialLibrary.PALETTE`. Проверки: 2120 проверок Godot / 165 тестов в
+38 файлах, `input_smoke` включает героя (движение, прыжок, добыча, удар),
+полный `bash tools/ci.sh` зелёный.

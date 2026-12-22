@@ -25,6 +25,11 @@ func test_terrain_build_and_textures(t) -> bool:
 			if mi.material_override is StandardMaterial3D:
 				if (mi.material_override as StandardMaterial3D).albedo_texture != null:
 					textured += 1
+			elif mi.material_override is ShaderMaterial:
+				var shader_mat: ShaderMaterial = mi.material_override
+				if shader_mat.get_shader_parameter("albedo_tex") != null \
+						or shader_mat.get_shader_parameter("water_tex") != null:
+					textured += 1
 	t.gt(mesh_nodes, 3, "несколько мешей ландшафта/воды")
 	t.gt(textured, 0, "материалы ландшафта используют текстуры")
 	t.check(terrain.water_node != null, "водная поверхность создана")

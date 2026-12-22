@@ -2,14 +2,16 @@ class_name StrategySaveManager
 extends RefCounted
 # Сохранение/загрузка стратегического живого мира EVOLAND (v1):
 # seed/метаданные мира, часы, эволюция, цивилизация, камера и выбранная клетка.
+# Необязательная секция "hero" хранит играбельного героя и не ломает старые сейвы.
 
 const SAVE_VERSION: int = 1
 const KEY_CAMERA: Array[String] = ["focus_x", "focus_z", "distance", "yaw_deg", "pitch_deg"]
 
 
 static func build_state(macro: MacroWorld, clock: SimulationClock, evolution: EvolutionEngine,
-		civilization: CivilizationEngine, camera_state: Dictionary, selected_cell: Vector2i) -> Dictionary:
-	return {
+		civilization: CivilizationEngine, camera_state: Dictionary, selected_cell: Vector2i,
+		hero_state: Dictionary = {}) -> Dictionary:
+	var data: Dictionary = {
 		"version": SAVE_VERSION,
 		"world": macro.serialize_meta(),
 		"clock": clock.serialize(),
@@ -24,6 +26,9 @@ static func build_state(macro: MacroWorld, clock: SimulationClock, evolution: Ev
 		},
 		"selected_cell": [selected_cell.x, selected_cell.y],
 	}
+	if not hero_state.is_empty():
+		data["hero"] = hero_state
+	return data
 
 
 static func _is_int_like(value: Variant) -> bool:

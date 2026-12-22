@@ -79,6 +79,21 @@ func test_save_load_roundtrip(t) -> bool:
 	_cleanup()
 	return true
 
+func test_optional_hero_section(t) -> bool:
+	var macro := MacroWorld.new(2026)
+	var evolution := EvolutionEngine.new(2026, macro)
+	var civ := _make_civ(macro)
+	var clock := SimulationClock.new()
+	var camera := {"focus_x": 10.0, "focus_z": 20.0, "distance": 100.0, "yaw_deg": 0.0, "pitch_deg": 40.0}
+	var hero := {"state": {"coins": 5}, "position": {"x": 1.0}, "mode": true}
+	var data := StrategySaveManager.build_state(macro, clock, evolution, civ, camera, Vector2i(0, 0), hero)
+	t.eq(StrategySaveManager.validate_state(data), true, "снимок с героем валиден")
+	t.eq(data.has("hero"), true, "секция героя записана")
+	t.eq(data["hero"]["mode"], true, "режим героя сохранён")
+	var old_data := StrategySaveManager.build_state(macro, clock, evolution, civ, camera, Vector2i(0, 0))
+	t.eq(old_data.has("hero"), false, "без героя секции нет (совместимость со старыми сейвами)")
+	return true
+
 func test_rejects_invalid_and_backup_fallback(t) -> bool:
 	_cleanup()
 	var macro := MacroWorld.new(2026)
