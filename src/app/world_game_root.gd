@@ -489,6 +489,7 @@ func _rebuild_gameplay() -> void:
 	hero.name = "Hero"
 	gameplay_layer.add_child(hero)
 	hero.setup(terrain)
+	_hero_spawn = hero.find_clear_position(_hero_spawn)
 	hero.place_at(_hero_spawn)
 	hero.attack_performed.connect(_on_hero_attack)
 	hero.interact_requested.connect(_on_hero_interact)

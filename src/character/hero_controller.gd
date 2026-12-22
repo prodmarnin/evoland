@@ -1,5 +1,5 @@
 class_name HeroController
-extends Node3D
+extends CharacterBody3D
 # Управляемый герой от третьего лица для «Живого мира»: ходьба/бег по высотной
 # карте, прыжок, орбитальная камера, удар и взаимодействие (E).
 # Коллизии не нужны: поверхность задаётся высотной сеткой StrategyTerrain.
@@ -17,6 +17,7 @@ const MAX_PITCH: float = 1.15
 const MIN_DISTANCE: float = 3.6
 const MAX_DISTANCE: float = 14.0
 const ATTACK_COOLDOWN: float = 0.45
+const STEP_HEIGHT: float = 0.85
 const CAMERA_HEIGHT: float = 1.55
 const WORLD_LIMIT: float = 8192.0
 const CHARACTER_SHADER: String = "res://assets/shaders/character.gdshader"
@@ -54,6 +55,7 @@ static func key_down(physical_key: Key, logical_key: Key, ru_keycode: int = 0) -
 
 func setup(p_terrain: StrategyTerrain) -> void:
 	terrain = p_terrain
+	_build_body()
 	_build_visuals()
 	_build_camera()
 
@@ -61,13 +63,15 @@ func setup(p_terrain: StrategyTerrain) -> void:
 func place_at(world_pos: Vector3) -> void:
 	position = world_pos
 	if terrain != null:
-		position.y = terrain.sample_height(position.x, position.z)
+		position.y = terrain.sample_height(position.x, position.z) + 1.5
+	velocity = Vector3.ZERO
 	_clamp_to_world()
 
 
 func set_active(value: bool) -> void:
 	active = value
 	set_process(value)
+	set_physics_process(value)
 	set_process_unhandled_input(value)
 	if camera != null:
 		camera.current = value
@@ -132,28 +136,21 @@ func apply_state(data: Dictionary) -> void:
 	camera_distance = clampf(float(data.get("distance", camera_distance)), MIN_DISTANCE, MAX_DISTANCE)
 	_clamp_to_world()
 	if terrain != null:
-		position.y = terrain.sample_height(position.x, position.z)
+		position.y = terrain.sample_height(position.x, position.z) + 0.5
 	_update_camera()
 
 
-func _move_with_collision(motion: Vector3) -> void:
-	# Если герой уже внутри препятствия (спавн/телепорт), не запираем его.
-	if _blocked_at(position):
-		position += motion
-		_clamp_to_world()
-		return
-	if not _blocked_at(position + motion):
-		position += motion
-		_clamp_to_world()
-		return
-	# Скольжение вдоль препятствия по осям.
-	var step_x := Vector3(motion.x, 0.0, 0.0)
-	if absf(step_x.x) > 0.0001 and not _blocked_at(position + step_x):
-		position += step_x
-	var step_z := Vector3(0.0, 0.0, motion.z)
-	if absf(step_z.z) > 0.0001 and not _blocked_at(position + step_z):
-		position += step_z
-	_clamp_to_world()
+func find_clear_position(origin: Vector3, radius: float = 3.0, attempts: int = 16) -> Vector3:
+	if not _blocked_at(origin):
+		return origin
+	for i in range(attempts):
+		var angle: float = float(i) * TAU / float(attempts)
+		var candidate: Vector3 = origin + Vector3(cos(angle), 0.0, sin(angle)) * radius
+		if terrain != null:
+			candidate.y = terrain.sample_height(candidate.x, candidate.z)
+		if not _blocked_at(candidate):
+			return candidate
+	return origin
 
 
 func _blocked_at(target: Vector3) -> bool:
@@ -185,6 +182,22 @@ func _clamp_to_world() -> void:
 	# против численной деградации координат.
 	position.x = clampf(position.x, -WORLD_LIMIT, WORLD_LIMIT)
 	position.z = clampf(position.z, -WORLD_LIMIT, WORLD_LIMIT)
+
+
+func _build_body() -> void:
+	collision_layer = 4
+	collision_mask = 3
+	up_direction = Vector3.UP
+	floor_snap_length = 0.9
+	floor_max_angle = deg_to_rad(50.0)
+	var shape_node := CollisionShape3D.new()
+	shape_node.name = "BodyShape"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.35
+	capsule.height = 1.6
+	shape_node.shape = capsule
+	shape_node.position = Vector3(0.0, 0.8, 0.0)
+	add_child(shape_node)
 
 
 func _build_visuals() -> void:
@@ -274,6 +287,13 @@ func _process(delta: float) -> void:
 	_anim_time += delta
 	attack_timer = maxf(0.0, attack_timer - delta)
 	_hit_timer = maxf(0.0, _hit_timer - delta)
+	_update_animation(delta)
+	_update_camera()
+
+
+func _physics_process(delta: float) -> void:
+	if not active or terrain == null:
+		return
 	var input := Vector2.ZERO
 	if key_down(KEY_W, KEY_W, RU_KEY_W):
 		input.y += 1.0
@@ -288,14 +308,31 @@ func _process(delta: float) -> void:
 	is_running = key_down(KEY_SHIFT, KEY_SHIFT)
 	var move: Vector3 = move_direction(input)
 	is_moving = move.length_squared() > 0.0001
+	var speed: float = RUN_SPEED if is_running else WALK_SPEED
+	velocity.x = move.x * speed
+	velocity.z = move.z * speed
+	if is_on_floor():
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+		if key_down(KEY_SPACE, KEY_SPACE):
+			velocity.y = JUMP_SPEED
+	else:
+		velocity.y -= GRAVITY * delta
+	var before: Vector3 = global_position
+	move_and_slide()
+	# Полублок/ступень: если впереди стена, но выше неё путь свободен — поднимаемся.
+	if is_on_wall() and is_on_floor() and Vector2(velocity.x, velocity.z).length() > 0.01:
+		var raised := Transform3D(global_transform.basis,
+			before + Vector3(0.0, STEP_HEIGHT, 0.0))
+		var horizontal := Vector3(velocity.x, 0.0, velocity.z) * delta
+		if not test_move(raised, horizontal):
+			global_position = before + Vector3(0.0, STEP_HEIGHT, 0.0)
 	if is_moving:
-		var speed: float = RUN_SPEED if is_running else WALK_SPEED
-		_move_with_collision(move * speed * delta)
 		facing = lerp_angle(facing, atan2(move.x, move.z), minf(1.0, delta * 12.0))
-	integrate_vertical(delta, key_down(KEY_SPACE, KEY_SPACE))
-	position.y = terrain.sample_height(position.x, position.z) + vertical_offset
-	_update_animation(delta)
-	_update_camera()
+	_clamp_to_world()
+	vertical_velocity = velocity.y
+	vertical_offset = maxf(0.0, global_position.y - terrain.sample_height(
+		global_position.x, global_position.z))
 
 
 func _update_animation(delta: float) -> void:

@@ -37,10 +37,18 @@ func test_terrain_build_and_textures(t) -> bool:
 	t.gt(textured, 0, "материалы ландшафта используют текстуры")
 	t.check(terrain.water_node != null, "водная поверхность создана")
 	var cliffs: int = 0
+	var cliff_mat: ShaderMaterial = null
 	for child in terrain.get_children():
 		if child is MeshInstance3D and str(child.name).ends_with("Cliffs"):
 			cliffs += 1
+			cliff_mat = child.material_override
 	t.eq(cliffs, 1, "обрывы воксельных террас построены")
+	t.check(cliff_mat != null, "материал обрывов найден")
+	if cliff_mat != null:
+		t.check(cliff_mat.get_shader_parameter("albedo_tex") != null, "у обрывов есть текстура")
+		t.check(cliff_mat.get_shader_parameter("rock_tex") != null, "у обрывов есть текстура скал")
+		t.check(float(cliff_mat.get_shader_parameter("slope_rock")) >= 1.0,
+			"обрывы не подменяются плоским цветом")
 	var stepped: float = terrain.sample_height(123.4, 321.0)
 	t.almost_eq(stepped / StrategyTerrain.TERRACE_STEP,
 		roundf(stepped / StrategyTerrain.TERRACE_STEP), 0.0001, "высота лежит на террасной сетке")
@@ -59,6 +67,15 @@ func test_terrain_build_and_textures(t) -> bool:
 	if prop_body != null:
 		t.gt(prop_body.get_child_count(), 0,
 			"у коллизии декора есть формы (%d)" % prop_body.get_child_count())
+	var terrain_body: StaticBody3D = null
+	for child in terrain.get_children():
+		if child is StaticBody3D and str(child.name).ends_with("_Collision"):
+			terrain_body = child
+	t.check(terrain_body != null, "коллизия террейна создана")
+	if terrain_body != null:
+		var shape_node: CollisionShape3D = terrain_body.get_child(0)
+		t.check(shape_node.shape is ConcavePolygonShape3D,
+			"террейн использует concave-коллизию")
 	terrain.free()
 	return true
 

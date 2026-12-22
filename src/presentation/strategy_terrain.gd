@@ -12,6 +12,7 @@ const CORE_BLEND: float = 48.0
 const TERRACE_STEP: float = 0.75
 const SUB_CELLS: int = 4
 const SUB_SIZE: float = 2.0
+const CLIFF_UV_SCALE: float = 2.5
 const CLIFF_TEXTURE: String = "STONE/stone_01.png"
 const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
 const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
@@ -207,6 +208,15 @@ func _append_quad(data: Dictionary, corners: Array[Vector3], normal: Vector3,
 	data["indices"] = indices
 
 
+func _append_collision_quad(faces: Array[Vector3], corners: Array[Vector3]) -> void:
+	faces.append(corners[0])
+	faces.append(corners[1])
+	faces.append(corners[2])
+	faces.append(corners[0])
+	faces.append(corners[2])
+	faces.append(corners[3])
+
+
 func _biome_material(biome: int) -> ShaderMaterial:
 	if _biome_materials.has(biome):
 		return _biome_materials[biome]
@@ -227,7 +237,8 @@ func _cliff_material_cached() -> ShaderMaterial:
 		_cliff_material = MaterialLibrary.make_shader_material(
 			TERRAIN_SHADER, "ARCHITECTURE/primitive_stone_01.png", Color(0.52, 0.44, 0.34),
 			{"tint": Color(1.0, 0.90, 0.74), "warmth": 0.35,
-			 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 0.0,
+			 "rock_tex": MaterialLibrary.load_texture("STONE/stone_01.png"),
+			 "rock_color": MaterialLibrary.PALETTE[&"stone"], "slope_rock": 1.0,
 			 "cloud_shadow_strength": 0.08, "macro_variation": 0.30})
 	return _cliff_material
 
@@ -256,6 +267,7 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 		return 0
 	var buckets: Dictionary = {}
 	var cliffs: Dictionary = _new_bucket()
+	var collision_vertices: Array[Vector3] = []
 	var neighbours: Array = [
 		[Vector2i(-1, 0), Vector3(-1.0, 0.0, 0.0)],
 		[Vector2i(1, 0), Vector3(1.0, 0.0, 0.0)],
@@ -294,6 +306,9 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 				 Vector2(x1, z1) / UV_TEX_SCALE, Vector2(x1, z0) / UV_TEX_SCALE],
 				[_voxel_ao(h_w, h_n, top), _voxel_ao(h_w, h_s, top),
 				 _voxel_ao(h_e, h_s, top), _voxel_ao(h_e, h_n, top)])
+			_append_collision_quad(collision_vertices,
+				[Vector3(x0, top, z0), Vector3(x0, top, z1),
+				 Vector3(x1, top, z1), Vector3(x1, top, z0)])
 			for entry in neighbours:
 				var dir: Vector2i = entry[0]
 				var normal: Vector3 = entry[1]
@@ -325,9 +340,10 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 					quad_uvs = [Vector2(x0, ntop), Vector2(x1, ntop),
 						Vector2(x1, top), Vector2(x0, top)]
 				for ui in range(quad_uvs.size()):
-					quad_uvs[ui] = quad_uvs[ui] / UV_TEX_SCALE
+					quad_uvs[ui] = quad_uvs[ui] / CLIFF_UV_SCALE
 				_append_quad(cliffs, corners, normal, cliff_tint, quad_uvs,
 					[0.56, 0.56, 0.94, 0.94])
+				_append_collision_quad(collision_vertices, corners)
 	var surfaces: int = 0
 	for biome: int in buckets.keys():
 		var data: Dictionary = buckets[biome]
@@ -343,6 +359,18 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 		parent.add_child(_make_surface_node("%s_Cliffs" % name_prefix, cliffs,
 			_cliff_material_cached()))
 		surfaces += 1
+	if not collision_vertices.is_empty():
+		var body := StaticBody3D.new()
+		body.name = "%s_Collision" % name_prefix
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape_node := CollisionShape3D.new()
+		var concave := ConcavePolygonShape3D.new()
+		concave.set_faces(PackedVector3Array(collision_vertices))
+		concave.backface_collision = true
+		shape_node.shape = concave
+		body.add_child(shape_node)
+		parent.add_child(body)
 	return surfaces
 
 
