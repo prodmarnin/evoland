@@ -22,6 +22,8 @@ uniform float snow_softness = 6.0;
 uniform vec3 snow_color : source_color = vec3(0.86, 0.91, 0.96);
 uniform float shore_wetness : hint_range(0.0, 1.0) = 0.35;
 uniform float color_variation : hint_range(0.0, 1.0) = 0.18;
+uniform float season : hint_range(0.0, 3.0) = 1.0;
+uniform float snowfall : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -84,8 +86,18 @@ void fragment() {
 		noise2(world_pos.xz * 0.045 + vec2(19.0, 7.0)),
 		noise2(world_pos.xz * 0.045 + vec2(37.0, 23.0)));
 	base *= mix(vec3(1.0), 0.88 + hue_var * 0.26, color_variation);
-	// Снег на высоких склонах.
-	float snow = smoothstep(snow_line, snow_line + snow_softness, world_pos.y);
+	// Сезоны: осень золотит траву, весна добавляет свежей зелени.
+	float autumn = clamp(1.0 - abs(season - 2.0), 0.0, 1.0);
+	float winter = clamp(1.0 - abs(season - 3.0), 0.0, 1.0);
+	float spring = clamp(1.0 - abs(season - 0.0), 0.0, 1.0);
+	float ground_mask = 1.0 - rock_mix;
+	base = mix(base, base * vec3(1.22, 0.86, 0.48) + vec3(0.03, 0.012, 0.0),
+		autumn * 0.55 * ground_mask);
+	base = mix(base, base * vec3(1.05, 1.10, 0.92), spring * 0.25 * ground_mask);
+	// Снег: высокие склоны плюс зимний покров/снегопад.
+	float winter_snow = clamp(winter * 0.75 + snowfall * 0.85, 0.0, 1.0)
+		* smoothstep(0.20, 0.55, world_normal.y) * ground_mask;
+	float snow = max(smoothstep(snow_line, snow_line + snow_softness, world_pos.y), winter_snow);
 	base = mix(base, snow_color, snow * 0.85);
 	// Влажная кромка у воды.
 	float shore = 1.0 - smoothstep(0.0, 2.0, abs(world_pos.y));

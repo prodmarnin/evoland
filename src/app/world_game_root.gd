@@ -14,6 +14,9 @@ const HERO_MAX_PREDATORS: int = 6
 const RESOURCE_NODES_PER_ANCHOR: int = 4
 const VILLAGERS_PER_SETTLEMENT: int = 3
 const VILLAGER_NAMES: Array[String] = ["Ард", "Мира", "Тор", "Лея", "Гром", "Нива", "Орн", "Соль"]
+# Полный игровой день (0.0 — полночь, 0.5 — полдень) в реальных секундах.
+const DAY_CYCLE_SECONDS: float = 420.0
+const DEFAULT_DAY_PHASE: float = 0.42
 
 var macro_world: MacroWorld = null
 var world_sim: WorldSimulation = null
@@ -36,6 +39,13 @@ var hero_state: HeroState = null
 var hero_hud: HeroHud = null
 var hero_mode: bool = false
 var audio: AudioDirector = null
+var weather_fx: WeatherFX = null
+var graphics_level: int = GraphicsProfiles.Level.ULTRA
+var season_index: int = 1
+var day_phase: float = DEFAULT_DAY_PHASE
+var _season_key: String = ""
+var _audio_env_timer: float = 0.0
+var _weather_fx_timer: float = 0.0
 var gameplay_layer: Node3D = null
 var villagers: Array[Villager] = []
 var predators: Array[Predator] = []
@@ -66,6 +76,7 @@ var _save_path: String = SAVE_PATH
 func _ready() -> void:
 	_seed = _parse_seed()
 	_start_months = _parse_months()
+	graphics_level = GraphicsProfiles.resolve()
 	clock = SimulationClock.new()
 	_create_environment()
 	_build_fresh_world(_seed, _start_months)
@@ -74,7 +85,13 @@ func _ready() -> void:
 	audio = AudioDirector.new()
 	audio.name = "Audio"
 	add_child(audio)
+	weather_fx = WeatherFX.new()
+	weather_fx.name = "WeatherFX"
+	add_child(weather_fx)
+	weather_fx.setup(GraphicsProfiles.particle_scale(graphics_level))
+	weather_fx.thunder_struck.connect(_on_thunder_struck)
 	_refresh_weather(true)
+	_tick_atmosphere(0.0)
 	_update_environment()
 	_refresh_hud()
 	print("EVOLAND living world ready: seed=%d, months=%d, species=%d, states=%d, settlements=%d" % [
@@ -185,6 +202,7 @@ func _create_environment() -> void:
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
 	add_child(world_env)
+	GraphicsProfiles.apply(env, sun, graphics_level)
 
 
 func _build_presentation_nodes() -> void:
@@ -425,6 +443,7 @@ func _sync_settlements() -> void:
 		else:
 			var view: SettlementView = _settlement_views[sid]
 			view.update(settlement, state, maxi(state_index, 0))
+	_refresh_audio_settlements()
 
 
 func _sync_fauna() -> void:
@@ -988,34 +1007,123 @@ func _refresh_weather(force: bool = false) -> void:
 func _update_environment() -> void:
 	if world_env == null or sun == null:
 		return
-	# Свет карты всегда дневной и читаемый (без мерцания суток на высоких скоростях);
-	# погода меняет облачность, туман и энергию солнца.
-	sun.rotation_degrees = Vector3(-54.0, 35.0, 0.0)
-	sun.light_color = Color(1.0, 0.85, 0.62)
+	var season: int = WeatherSystem.season_index_for_day(clock.day()) if clock != null else 1
+	season_index = season
+	var hour_angle: float = (day_phase - 0.25) * TAU
+	var sun_h: float = sin(hour_angle)
+	var daylight: float = clampf(sun_h, 0.0, 1.0)
+	var night: float = clampf(-sun_h, 0.0, 1.0)
 	var precip: float = clampf(float(_weather.get("precipitation", 0.0)), 0.0, 1.0)
 	var kind := StringName(str(_weather.get("kind", &"clear")))
 	var overcast: float = clampf(precip * 0.9, 0.0, 0.65)
-	sun.light_energy = 1.55 * (1.0 - overcast * 0.40)
+	var snowfall: float = precip if kind == &"snow" else (0.22 if season == 3 else 0.0)
+	var season_key: String = "%d|%.2f" % [season, snowfall]
+	if season_key != _season_key:
+		_season_key = season_key
+		MaterialLibrary.apply_season(season, snowfall)
+	# Рассвет/утро/полдень/закат/ночь: солнце идёт по дуге, ночью светит луна.
+	var sun_pitch: float = -lerp(8.0, 58.0, daylight)
+	sun.rotation_degrees = Vector3(sun_pitch if daylight > 0.0 else -50.0, 35.0, 0.0)
+	var low_sun: float = clampf(1.0 - absf(sun_h) / 0.30, 0.0, 1.0)
+	sun.light_color = Color(1.0, 0.93, 0.80).lerp(Color(1.0, 0.56, 0.30), low_sun)
+	sun.light_energy = (0.22 + 1.48 * daylight) * (1.0 - overcast * 0.42)
 	if fill_light != null:
-		fill_light.light_energy = 0.38 * (1.0 - overcast * 0.30)
+		var moon_w: float = smoothstep(0.0, 0.3, night)
+		fill_light.light_color = Color(0.95, 0.72, 0.50).lerp(Color(0.42, 0.55, 0.88), moon_w)
+		fill_light.light_energy = (0.38 * (1.0 - overcast * 0.30)) * (1.0 - moon_w) + 0.34 * moon_w
 	var env: Environment = world_env.environment
 	if env == null:
 		return
-	var sky_top := Color(0.22, 0.44, 0.74)
-	var sky_horizon := Color(0.98, 0.80, 0.58)
+	var day_w: float = smoothstep(0.0, 0.28, sun_h)
+	var night_w: float = smoothstep(0.0, 0.22, -sun_h)
+	var dusk_w: float = clampf(1.0 - absf(sun_h) / 0.32, 0.0, 1.0)
+	var sky_top: Color = Color(0.02, 0.04, 0.12).lerp(Color(0.22, 0.44, 0.74), day_w) \
+		.lerp(Color(0.26, 0.22, 0.42), dusk_w * 0.75)
+	var sky_horizon: Color = Color(0.07, 0.10, 0.20).lerp(Color(0.98, 0.80, 0.58), day_w) \
+		.lerp(Color(1.0, 0.52, 0.26), dusk_w * 0.85)
 	if overcast > 0.0:
-		var cloud_top := Color(0.42, 0.36, 0.30) if kind != &"snow" else Color(0.72, 0.66, 0.58)
-		var cloud_horizon := Color(0.72, 0.62, 0.50) if kind != &"snow" else Color(0.86, 0.80, 0.72)
+		var cloud_top := Color(0.28, 0.26, 0.24) if kind != &"snow" else Color(0.52, 0.50, 0.48)
+		var cloud_horizon := Color(0.50, 0.46, 0.42) if kind != &"snow" else Color(0.74, 0.72, 0.70)
+		cloud_top = cloud_top.lerp(Color(0.05, 0.06, 0.09), night_w * 0.8)
+		cloud_horizon = cloud_horizon.lerp(Color(0.10, 0.12, 0.18), night_w * 0.8)
 		sky_top = sky_top.lerp(cloud_top, overcast)
 		sky_horizon = sky_horizon.lerp(cloud_horizon, overcast)
+	var flash: float = weather_fx.flash_level() if weather_fx != null else 0.0
+	if flash > 0.0:
+		sky_top = sky_top.lerp(Color(0.85, 0.88, 1.0), flash * 0.8)
+		sky_horizon = sky_horizon.lerp(Color(0.95, 0.95, 1.0), flash * 0.8)
 	if _sky_material != null:
 		_sky_material.set_shader_parameter("top_color", sky_top)
 		_sky_material.set_shader_parameter("horizon_color", sky_horizon)
 		_sky_material.set_shader_parameter("ground_color", sky_horizon.darkened(0.55))
 		_sky_material.set_shader_parameter("cloud_cover", clampf(0.28 + overcast * 0.85, 0.0, 1.0))
-	env.fog_light_color = sky_horizon.lerp(Color(0.86, 0.74, 0.58), 0.35)
-	env.ambient_light_color = Color(0.92, 0.78, 0.60).lerp(Color(0.72, 0.68, 0.62), overcast)
-	env.ambient_light_energy = 0.85 - overcast * 0.18
+	env.fog_light_color = sky_horizon.lerp(Color(0.30, 0.34, 0.46), night_w * 0.5)
+	env.ambient_light_color = Color(0.92, 0.78, 0.60).lerp(Color(0.55, 0.55, 0.60), overcast) \
+		.lerp(Color(0.14, 0.18, 0.32), night_w * 0.85)
+	env.ambient_light_energy = (0.85 - overcast * 0.18) * (1.0 - night_w * 0.68) + flash * 0.9
+
+
+func _atmosphere_focus() -> Vector3:
+	if hero_mode and hero != null:
+		return hero.position
+	if camera_rig != null and terrain != null:
+		return Vector3(camera_rig.focus.x, terrain.sample_height(camera_rig.focus.x, camera_rig.focus.y),
+			camera_rig.focus.y)
+	return _hero_spawn
+
+
+func _tick_atmosphere(delta: float) -> void:
+	if not _paused:
+		day_phase = fposmod(day_phase + delta / DAY_CYCLE_SECONDS, 1.0)
+	if clock != null:
+		season_index = WeatherSystem.season_index_for_day(clock.day())
+	var focus: Vector3 = _atmosphere_focus()
+	if weather_fx != null:
+		weather_fx.update_focus(focus)
+		var precip: float = clampf(float(_weather.get("precipitation", 0.0)), 0.0, 1.0)
+		var wind: float = clampf(float(_weather.get("wind", 0.0)), 0.0, 1.0)
+		var kind := StringName(str(_weather.get("kind", &"clear")))
+		var sun_h: float = sin((day_phase - 0.25) * TAU)
+		weather_fx.update_atmosphere(kind, precip, wind, season_index,
+			clampf(-sun_h, 0.0, 1.0), delta)
+	if audio != null:
+		audio.set_focus(focus)
+		_audio_env_timer += delta
+		if _audio_env_timer >= 0.25:
+			_audio_env_timer = 0.0
+			_update_audio_environment(focus)
+
+
+func _update_audio_environment(focus: Vector3) -> void:
+	if audio == null or terrain == null:
+		return
+	var cell: Vector2i = terrain.world_to_cell(focus.x, focus.z)
+	var biome: int = MacroWorld.PLAINS
+	if cell.x >= 0 and macro_world != null and macro_world.in_bounds_cell(cell):
+		biome = macro_world.biome_id[macro_world.cell_index(cell)]
+	elif cell.x >= 0:
+		biome = ProceduralWilds.biome_at(_seed, focus.x, focus.z)
+	var sun_h: float = sin((day_phase - 0.25) * TAU)
+	var precip: float = clampf(float(_weather.get("precipitation", 0.0)), 0.0, 1.0)
+	var wind: float = clampf(float(_weather.get("wind", 0.0)), 0.0, 1.0)
+	var kind := StringName(str(_weather.get("kind", &"clear")))
+	audio.set_environment(biome, season_index, kind, clampf(-sun_h, 0.0, 1.0), precip, wind)
+
+
+func _on_thunder_struck() -> void:
+	if audio != null:
+		audio.play(&"thunder", -2.0, 0.9 + float(weather_fx._storm_counter % 3) * 0.06)
+
+
+func _refresh_audio_settlements() -> void:
+	if audio == null:
+		return
+	var positions: Array = []
+	if settlement_layer != null:
+		for child in settlement_layer.get_children():
+			if child is Node3D:
+				positions.append((child as Node3D).global_position)
+	audio.set_settlement_positions(positions)
 
 
 func _refresh_hud() -> void:
@@ -1041,6 +1149,7 @@ func _process(delta: float) -> void:
 		elif camera_rig != null:
 			infinite_terrain.update_focus(camera_rig.focus.x, camera_rig.focus.y)
 	_refresh_weather()
+	_tick_atmosphere(delta)
 	_update_environment()
 	_hud_timer += delta
 	if _hud_timer >= 0.15:
@@ -1391,6 +1500,7 @@ func _load_game() -> void:
 	if loaded.has("hero") and typeof(loaded["hero"]) == TYPE_DICTIONARY:
 		_restore_hero_state(loaded["hero"])
 	_refresh_weather(true)
+	_tick_atmosphere(0.0)
 	_update_environment()
 	_refresh_hud()
 	if hud != null:

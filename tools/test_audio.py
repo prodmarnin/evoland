@@ -11,7 +11,11 @@ EXPECTED = [
     "ui_click.wav", "pickup.wav", "coin.wav", "step_grass.wav", "step_stone.wav",
     "sword_swing.wav", "hit_flesh.wav", "hit_wood.wav", "jump.wav", "land.wav",
     "growl.wav", "talk.wav", "quest_done.wav", "wind_loop.wav", "water_loop.wav",
-    "music_world.wav",
+    "music_world.wav", "birds_loop.wav", "insects_loop.wav", "forest_loop.wav",
+    "rain_loop.wav", "storm_loop.wav", "snow_wind_loop.wav", "stream_loop.wav",
+    "fire_loop.wav", "forge_loop.wav", "crowd_loop.wav", "frogs_loop.wav",
+    "thunder.wav", "hammer.wav", "saw.wav", "bell.wav", "wolf_howl.wav",
+    "deer_call.wav", "owl_hoot.wav", "eagle_cry.wav",
 ]
 
 

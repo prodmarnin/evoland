@@ -2,8 +2,8 @@ class_name InfiniteTerrain
 extends Node3D
 # Бесконечные внешние земли вокруг симулируемого ядра: чанки 8×8 макро-клеток
 # вокруг фокуса (героя или камеры) из ProceduralWilds. Воксельные террасы и
-# обрывы строит StrategyTerrain, здесь — потоковая загрузка, кубический декор,
-# вода и выгрузка дальних чанков. Ядро StrategyTerrain не дублируется.
+# обрывы строит StrategyTerrain, здесь — потоковая загрузка, разнообразный
+# декор из NatureLibrary, вода и выгрузка дальних чанков.
 
 signal chunk_generated(key: Vector2i, origin: Vector3)
 signal chunk_unloaded(key: Vector2i)
@@ -23,13 +23,7 @@ var generated_count: int = 0
 var _pending: Array[Vector2i] = []
 var _focus_chunk: Vector2i = Vector2i(2147483647, 2147483647)
 var _ocean: MeshInstance3D = null
-var _trunk_mesh: BoxMesh = null
-var _canopy_mesh: BoxMesh = null
-var _rock_mesh: BoxMesh = null
 var _grass_mesh: QuadMesh = null
-var _trunk_mat: StandardMaterial3D = null
-var _canopy_mat: ShaderMaterial = null
-var _rock_mat: StandardMaterial3D = null
 var _grass_mat: ShaderMaterial = null
 
 
@@ -99,18 +93,6 @@ func build_pending(max_builds: int) -> void:
 
 
 func _init_shared() -> void:
-	_trunk_mesh = BoxMesh.new()
-	_trunk_mesh.size = Vector3(0.50, 2.0, 0.50)
-	_trunk_mat = MaterialLibrary.make_material(
-		"WOOD/oak_bark_01.png", Color(0.38, 0.26, 0.16), 0.95)
-	_canopy_mesh = BoxMesh.new()
-	_canopy_mesh.size = Vector3(3.0, 2.3, 3.0)
-	_canopy_mat = MaterialLibrary.make_shader_material(
-		FOLIAGE_SHADER, "VEGETATION/oak_leaves_01.png", Color(0.24, 0.48, 0.22),
-		{"wind_strength": 0.10, "wind_speed": 1.2, "alpha_scissor": 0.45, "use_alpha": 1.0})
-	_rock_mesh = BoxMesh.new()
-	_rock_mesh.size = Vector3(1.2, 0.9, 1.2)
-	_rock_mat = MaterialLibrary.make_material("STONE/stone_01.png", Color(0.48, 0.48, 0.48), 0.95)
 	_grass_mesh = QuadMesh.new()
 	_grass_mesh.size = Vector2(1.1, 0.9)
 	_grass_mat = MaterialLibrary.make_shader_material(
@@ -134,6 +116,12 @@ func _build_ocean() -> void:
 	add_child(_ocean)
 
 
+func _push(groups: Dictionary, key: String, tr: Transform3D) -> void:
+	if not groups.has(key):
+		groups[key] = []
+	(groups[key] as Array).append(tr)
+
+
 func _build_chunk(key: Vector2i) -> void:
 	var origin: Vector3 = chunk_origin(key)
 	var root := Node3D.new()
@@ -143,10 +131,15 @@ func _build_chunk(key: Vector2i) -> void:
 		Vector2i(key.x * CHUNK_CELLS, key.y * CHUNK_CELLS),
 		Vector2i(CHUNK_CELLS, CHUNK_CELLS), "Wilds_%d_%d" % [key.x, key.y])
 	var trunk_transforms: Array[Transform3D] = []
-	var canopy_transforms: Array[Transform3D] = []
-	var canopy_top_transforms: Array[Transform3D] = []
 	var rock_transforms: Array[Transform3D] = []
 	var grass_transforms: Array[Transform3D] = []
+	var tree_groups: Dictionary = {}
+	var rock_groups: Dictionary = {}
+	var prop_groups: Dictionary = {}
+	var tree_chances := {
+		MacroWorld.FOREST: 70, MacroWorld.PLAINS: 16, MacroWorld.TUNDRA: 8,
+		MacroWorld.MOUNTAINS: 6, MacroWorld.DESERT: 8, MacroWorld.BEACH: 5,
+	}
 	for dz in range(CHUNK_CELLS):
 		for dx in range(CHUNK_CELLS):
 			var x0: float = origin.x + float(dx) * CELL_WORLD
@@ -155,33 +148,18 @@ func _build_chunk(key: Vector2i) -> void:
 			var biome: int = terrain.biome_at_world(center.x, center.y)
 			var cell_hash: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 11)
 			var roll: int = cell_hash % 100
+			if tree_chances.has(biome) and roll < int(tree_chances[biome]):
+				var h2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 23)
+				var px: float = x0 + 1.0 + float(h2 % 60) / 10.0
+				var pz: float = z0 + 1.0 + float((h2 / 60) % 60) / 10.0
+				var gy: float = terrain.sample_height(px, pz)
+				var sf: float = 0.7 + float((h2 / 7) % 60) / 100.0
+				var species: StringName = NatureLibrary.tree_species_for_biome(biome, (h2 / 17) % 100)
+				var variant: int = (h2 / 5) % 2
+				var basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(Vector3(sf, sf, sf))
+				_push(tree_groups, "%s_%d" % [str(species), variant], Transform3D(basis, Vector3(px, gy, pz)))
+				trunk_transforms.append(Transform3D(basis, Vector3(px, gy + 1.1 * sf, pz)))
 			if biome != MacroWorld.OCEAN and biome != MacroWorld.BEACH:
-				var tree_chance: int = 70 if biome == MacroWorld.FOREST else (14 if biome == MacroWorld.PLAINS else 4)
-				if roll < tree_chance:
-					var h2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 23)
-					var px: float = x0 + 1.0 + float(h2 % 60) / 10.0
-					var pz: float = z0 + 1.0 + float((h2 / 60) % 60) / 10.0
-					var gy: float = terrain.sample_height(px, pz)
-					var sf: float = 0.7 + float((h2 / 7) % 60) / 100.0
-					var basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(Vector3(sf, sf, sf))
-					trunk_transforms.append(Transform3D(basis, Vector3(px, gy + 1.0 * sf, pz)))
-					for layer in range(3):
-						var lf: float = 1.0 - float(layer) * 0.26
-						var lb := Basis(Vector3.UP, float((h2 + layer * 41) % 360) / 57.3).scaled(
-							Vector3(sf * lf, sf * lf, sf * lf))
-						var tr := Transform3D(lb,
-							Vector3(px, gy + (2.0 + float(layer) * 0.78) * sf, pz))
-						if layer < 2:
-							canopy_transforms.append(tr)
-						else:
-							canopy_top_transforms.append(tr)
-					for k in range(2):
-						var ang: float = float(k) * PI + float(h2 % 314) / 100.0
-						var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9 * sf
-						var lb2 := Basis(Vector3.UP, ang).scaled(
-							Vector3(sf * 0.66, sf * 0.55, sf * 0.66))
-						canopy_transforms.append(Transform3D(lb2,
-							Vector3(px, gy + 2.4 * sf, pz) + off))
 				var grass_chance: int = 58 if biome == MacroWorld.PLAINS else (38 if biome == MacroWorld.FOREST else 6)
 				if (roll / 3) % 100 < grass_chance:
 					var g2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 37)
@@ -190,20 +168,56 @@ func _build_chunk(key: Vector2i) -> void:
 					var gy2: float = terrain.sample_height(gx2, gz2)
 					grass_transforms.append(Transform3D(
 						Basis(Vector3.UP, float(g2 % 628) / 100.0), Vector3(gx2, gy2 + 0.4, gz2)))
-			if biome == MacroWorld.MOUNTAINS or biome == MacroWorld.TUNDRA:
-				if roll % 100 < 12:
+				if biome == MacroWorld.FOREST or biome == MacroWorld.PLAINS:
+					if (roll / 7) % 100 < 18:
+						var m2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 79)
+						var mx: float = x0 + 0.6 + float(m2 % 66) / 10.0
+						var mz: float = z0 + 0.6 + float((m2 / 60) % 66) / 10.0
+						var kinds: Array[StringName] = [&"bush", &"fern", &"mushroom"]
+						var mk: StringName = kinds[(m2 / 7) % kinds.size()]
+						var ms: float = 0.7 + float((m2 / 10000) % 50) / 100.0
+						_push(prop_groups, "%s_%d" % [str(mk), (m2 / 5) % 2],
+							Transform3D(Basis(Vector3.UP, float(m2 % 628) / 100.0).scaled(Vector3(ms, ms, ms)),
+							Vector3(mx, terrain.sample_height(mx, mz), mz)))
+			if biome == MacroWorld.MOUNTAINS or biome == MacroWorld.TUNDRA or biome == MacroWorld.DESERT:
+				var rock_chance: int = 16 if biome == MacroWorld.MOUNTAINS else 7
+				if roll % 100 < rock_chance:
 					var r2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 51)
 					var rx: float = x0 + 1.0 + float(r2 % 60) / 10.0
 					var rz: float = z0 + 1.0 + float((r2 / 60) % 60) / 10.0
 					var ry: float = terrain.sample_height(rx, rz)
-					var rs: float = 0.5 + float((r2 / 7) % 90) / 100.0
-					rock_transforms.append(Transform3D(
-						Basis(Vector3.UP, float(r2 % 360) / 57.3).scaled(Vector3(rs, rs * 0.8, rs)),
-						Vector3(rx, ry + 0.3 * rs, rz)))
-	_add_multimesh(root, "Trunks", _trunk_mesh, _trunk_mat, trunk_transforms)
-	_add_multimesh(root, "Canopies", _canopy_mesh, _canopy_mat, canopy_transforms)
-	_add_multimesh(root, "CanopyTops", _canopy_mesh, _canopy_mat, canopy_top_transforms)
-	_add_multimesh(root, "Rocks", _rock_mesh, _rock_mat, rock_transforms)
+					var rs: float = 0.55 + float((r2 / 7) % 90) / 100.0
+					var rollk: int = (r2 / 11) % 100
+					var kind: StringName = &"boulder"
+					if biome == MacroWorld.MOUNTAINS and rollk < 8:
+						kind = &"crystal"
+					elif rollk < 28:
+						kind = &"cliff"
+					elif rollk < 54:
+						kind = &"flat"
+					var variant: int = (r2 / 13) % 2
+					var rb := Basis(Vector3.UP, float(r2 % 360) / 57.3).scaled(Vector3(rs, rs, rs))
+					_push(rock_groups, "%s_%d" % [str(kind), variant], Transform3D(rb, Vector3(rx, ry, rz)))
+					if kind != &"crystal" and kind != &"flat":
+						rock_transforms.append(Transform3D(rb, Vector3(rx, ry + 0.4 * rs, rz)))
+	for group_key: String in tree_groups.keys():
+		var parts: PackedStringArray = group_key.split("_")
+		var species := StringName(parts[0])
+		var variant: int = int(parts[1]) if parts.size() > 1 else 0
+		var info: Dictionary = NatureLibrary.tree(species, variant)
+		_add_multimesh(root, "Trees_%s" % group_key, info["mesh"], null, tree_groups[group_key])
+	for group_key: String in rock_groups.keys():
+		var parts: PackedStringArray = group_key.split("_")
+		var kind := StringName(parts[0])
+		var variant: int = int(parts[1]) if parts.size() > 1 else 0
+		var info: Dictionary = NatureLibrary.rock(kind, variant)
+		_add_multimesh(root, "Rocks_%s" % group_key, info["mesh"], null, rock_groups[group_key])
+	for group_key: String in prop_groups.keys():
+		var parts: PackedStringArray = group_key.split("_")
+		var variant: int = int(parts[parts.size() - 1])
+		var kind_name: String = "_".join(parts.slice(0, parts.size() - 1))
+		var info: Dictionary = NatureLibrary.prop(StringName(kind_name), variant)
+		_add_multimesh(root, "Props_%s" % group_key, info["mesh"], null, prop_groups[group_key])
 	_add_multimesh(root, "Grass", _grass_mesh, _grass_mat, grass_transforms)
 	terrain.build_prop_collision(root, trunk_transforms, rock_transforms, [] as Array[Transform3D])
 	chunks[key] = root
@@ -212,7 +226,7 @@ func _build_chunk(key: Vector2i) -> void:
 
 
 func _add_multimesh(parent: Node3D, node_name: String, mesh: Mesh, material: Material,
-		transforms: Array[Transform3D]) -> void:
+		transforms: Array) -> void:
 	if transforms.is_empty():
 		return
 	var multimesh := MultiMesh.new()

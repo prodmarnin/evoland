@@ -13,6 +13,8 @@ uniform float use_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float saturation : hint_range(0.5, 2.0) = 1.35;
 uniform float warmth : hint_range(0.0, 1.0) = 0.30;
 uniform float color_variation : hint_range(0.0, 1.0) = 0.12;
+uniform float season : hint_range(0.0, 3.0) = 1.0;
+uniform float snowfall : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -29,6 +31,13 @@ void fragment() {
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(luma), col, saturation);
 	col = mix(col, col * vec3(1.12, 1.0, 0.80), warmth);
+	// Сезоны: осенняя листва, свежая весна, заснеженная зима.
+	float autumn = clamp(1.0 - abs(season - 2.0), 0.0, 1.0);
+	float winter = clamp(1.0 - abs(season - 3.0), 0.0, 1.0);
+	float spring = clamp(1.0 - abs(season - 0.0), 0.0, 1.0);
+	col = mix(col, col * vec3(1.38, 0.72, 0.30) + vec3(0.05, 0.02, 0.0), autumn * 0.55);
+	col = mix(col, col * vec3(0.95, 1.09, 0.84), spring * 0.25);
+	col = mix(col, vec3(0.88, 0.92, 0.96), winter * (0.22 + snowfall * 0.35));
 	float variation = 1.0 - color_variation * 0.5
 		+ color_variation * fract(sin(dot(UV, vec2(12.9898, 78.233))) * 43758.5453);
 	ALBEDO = col * variation;

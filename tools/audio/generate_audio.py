@@ -225,6 +225,184 @@ def music_world() -> np.ndarray:
     return seamless(out, 1.2)
 
 
+def sfx_thunder() -> np.ndarray:
+    d = 2.8
+    t = t_axis(d)
+    rumble = smooth_noise(d, 140.0, 31) * 0.9
+    crack = smooth_noise(d, 1800.0, 33) * np.exp(-t * 9.0) * 0.55
+    envelope_roll = np.exp(-t * 1.3) * (0.65 + 0.35 * np.sin(2.0 * np.pi * 1.1 * t))
+    return (rumble * envelope_roll + crack) * envelope(len(t), 0.02, 0.6)
+
+
+def sfx_hammer() -> np.ndarray:
+    d = 0.22
+    t = t_axis(d)
+    ring = sine(820.0, d) * np.exp(-t * 22.0) + 0.5 * sine(1340.0, d) * np.exp(-t * 30.0)
+    thud = smooth_noise(d, 300.0, 41) * np.exp(-t * 26.0) * 0.7
+    return ring + thud
+
+
+def sfx_saw() -> np.ndarray:
+    d = 0.35
+    t = t_axis(d)
+    cut = smooth_noise(d, 2500.0, 43) * (0.5 + 0.5 * np.sin(2.0 * np.pi * 18.0 * t))
+    return cut * envelope(len(t), 0.01, 0.10)
+
+
+def sfx_bell() -> np.ndarray:
+    d = 2.4
+    t = t_axis(d)
+    partials = [(392.0, 1.0), (784.0, 0.55), (1176.0, 0.35), (1570.0, 0.22), (2350.0, 0.12)]
+    out = np.zeros(len(t))
+    for freq, amp in partials:
+        out += amp * sine(freq, d) * np.exp(-t * (1.2 + freq / 3000.0))
+    return out
+
+
+def sfx_howl() -> np.ndarray:
+    d = 2.2
+    t = t_axis(d)
+    freq = 320.0 + 180.0 * np.sin(np.pi * np.clip(t / d, 0.0, 1.0)) + 12.0 * np.sin(2.0 * np.pi * 5.5 * t)
+    howl = np.sin(2.0 * np.pi * np.cumsum(freq) / SR)
+    return howl * envelope(len(t), 0.25, 0.7)
+
+
+def sfx_deer_call() -> np.ndarray:
+    d = 0.9
+    t = t_axis(d)
+    freq = 220.0 + 70.0 * np.sin(np.pi * t / d)
+    return np.sin(2.0 * np.pi * np.cumsum(freq) / SR) * envelope(len(t), 0.06, 0.35)
+
+
+def sfx_owl_hoot() -> np.ndarray:
+    out = np.zeros(int(1.4 * SR))
+    for start_s, dur in [(0.0, 0.35), (0.5, 0.55)]:
+        d = dur
+        t = t_axis(d)
+        tone = sine(310.0, d) * (0.7 + 0.3 * np.sin(2.0 * np.pi * 6.0 * t)) * envelope(len(t), 0.05, 0.18)
+        start = int(start_s * SR)
+        out[start:start + len(tone)] += tone
+    return out
+
+
+def sfx_eagle_cry() -> np.ndarray:
+    d = 1.1
+    t = t_axis(d)
+    freq = 2100.0 - 700.0 * (t / d) + 120.0 * np.sin(2.0 * np.pi * 24.0 * t)
+    return np.sin(2.0 * np.pi * np.cumsum(freq) / SR) * envelope(len(t), 0.02, 0.45)
+
+
+def loop_birds() -> np.ndarray:
+    d = 8.0
+    out = np.zeros(int(d * SR))
+    rng = np.random.default_rng(101)
+    for _ in range(18):
+        start = float(rng.uniform(0.0, d - 0.4))
+        dur = float(rng.uniform(0.08, 0.22))
+        f0 = float(rng.uniform(1700.0, 3400.0))
+        f1 = f0 * float(rng.uniform(0.85, 1.3))
+        chirp = sweep(f0, f1, dur) * envelope(int(dur * SR), 0.01, dur * 0.5) * 0.5
+        s = int(start * SR)
+        out[s:s + len(chirp)] += chirp
+    return seamless(out, 0.5)
+
+
+def loop_insects() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    x = sine(3800.0, d) * (0.5 + 0.5 * np.sin(2.0 * np.pi * 22.0 * t))
+    x += sine(4650.0, d) * (0.5 + 0.5 * np.sin(2.0 * np.pi * 17.0 * t + 1.0)) * 0.6
+    return seamless(x * (0.6 + 0.4 * np.sin(2.0 * np.pi * 0.2 * t)), 0.4) * 0.35
+
+
+def loop_forest() -> np.ndarray:
+    d = 7.0
+    t = t_axis(d)
+    rustle = smooth_noise(d, 1500.0, 51) * (0.55 + 0.45 * np.sin(2.0 * np.pi * 0.17 * t))
+    return seamless(rustle * 0.45 + loop_birds()[: int(d * SR)] * 0.25, 0.6)
+
+
+def loop_rain() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    x = smooth_noise(d, 2800.0, 61) * 0.7 + smooth_noise(d, 600.0, 63) * 0.4
+    drops = np.zeros(len(t))
+    rng = np.random.default_rng(65)
+    for _ in range(60):
+        i = int(rng.uniform(0.0, d - 0.05) * SR)
+        drops[i:i + 400] += float(rng.uniform(0.2, 0.6))
+    return seamless(x + drops * 0.35, 0.4)
+
+
+def loop_storm() -> np.ndarray:
+    d = 7.0
+    t = t_axis(d)
+    rain = loop_rain()[: int(5.0 * SR)]
+    rain = np.resize(rain, len(t)) * 0.7
+    rumble = smooth_noise(d, 110.0, 71) * (0.6 + 0.4 * np.sin(2.0 * np.pi * 0.13 * t))
+    return seamless(rain + rumble * 0.5, 0.5)
+
+
+def loop_snow_wind() -> np.ndarray:
+    d = 7.0
+    t = t_axis(d)
+    howl = smooth_noise(d, 240.0, 81) * (0.55 + 0.45 * np.sin(2.0 * np.pi * 0.09 * t))
+    low = sine(110.0, d) * 0.10 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.11 * t))
+    return seamless(howl * 0.8 + low, 0.6)
+
+
+def loop_stream() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    x = smooth_noise(d, 1600.0, 91) * 0.5
+    bub = np.sin(2.0 * np.pi * np.cumsum(230.0 + 60.0 * np.sin(2.0 * np.pi * 0.7 * t)) / SR) * 0.10
+    return seamless(x + bub, 0.5)
+
+
+def loop_fire() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    base = smooth_noise(d, 500.0, 111) * 0.22
+    rng = np.random.default_rng(113)
+    cracks = np.zeros(len(t))
+    for _ in range(90):
+        i = int(rng.uniform(0.0, d - 0.03) * SR)
+        n = int(rng.uniform(0.005, 0.02) * SR)
+        cracks[i:i + n] += rng.uniform(-1.0, 1.0, n) * 0.8
+    return seamless(base + cracks * 0.5, 0.3)
+
+
+def loop_forge() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    out = smooth_noise(d, 420.0, 121) * 0.12
+    for k in range(4):
+        hit = sfx_hammer()
+        s = int((float(k) * 1.25 + 0.1) * SR)
+        out[s:s + len(hit)] += hit * 0.8
+    return seamless(out, 0.3)
+
+
+def loop_crowd() -> np.ndarray:
+    d = 6.0
+    t = t_axis(d)
+    murmur = smooth_noise(d, 320.0, 131) * (0.55 + 0.45 * np.sin(2.0 * np.pi * 0.21 * t))
+    voices = smooth_noise(d, 900.0, 133) * 0.35 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 0.37 * t + 1.0))
+    return seamless((murmur + voices) * 0.6, 0.5)
+
+
+def loop_frogs() -> np.ndarray:
+    d = 5.0
+    t = t_axis(d)
+    out = np.zeros(len(t))
+    phase = (t % 1.35)
+    croak_env = np.where(phase < 0.32, np.sin(np.pi * phase / 0.32) ** 2, 0.0)
+    pulse = 0.5 + 0.5 * np.sin(2.0 * np.pi * 28.0 * t)
+    out += sine(180.0, d) * croak_env * pulse * 0.7
+    out += smooth_noise(d, 700.0, 141) * croak_env * 0.15
+    return seamless(out, 0.3)
+
+
 SOUNDS = {
     "ui_click.wav": sfx_click,
     "pickup.wav": sfx_pickup,
@@ -242,6 +420,25 @@ SOUNDS = {
     "wind_loop.wav": loop_wind,
     "water_loop.wav": loop_water,
     "music_world.wav": music_world,
+    "birds_loop.wav": loop_birds,
+    "insects_loop.wav": loop_insects,
+    "forest_loop.wav": loop_forest,
+    "rain_loop.wav": loop_rain,
+    "storm_loop.wav": loop_storm,
+    "snow_wind_loop.wav": loop_snow_wind,
+    "stream_loop.wav": loop_stream,
+    "fire_loop.wav": loop_fire,
+    "forge_loop.wav": loop_forge,
+    "crowd_loop.wav": loop_crowd,
+    "frogs_loop.wav": loop_frogs,
+    "thunder.wav": sfx_thunder,
+    "hammer.wav": sfx_hammer,
+    "saw.wav": sfx_saw,
+    "bell.wav": sfx_bell,
+    "wolf_howl.wav": sfx_howl,
+    "deer_call.wav": sfx_deer_call,
+    "owl_hoot.wav": sfx_owl_hoot,
+    "eagle_cry.wav": sfx_eagle_cry,
 }
 
 
