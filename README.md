@@ -79,6 +79,9 @@ godot --path . -- --seed=42 --months=360
 - **Анимации:** походка/бег/прыжок/замах/добыча у героя, жесты при разговоре
   у жителей, рысь/выпад/виляние хвостом у хищников, шаг у фауны, колыхание
   флагов и тёплый свет поселений.
+- **Звук:** процедурные SFX (шаги, удар меча, добыча, монеты, задание, UI),
+  петли ветра и воды и тёплая эмбиент-музыка; генератор
+  `tools/audio/generate_audio.py`, файлы в `assets/audio/`.
 - **Симуляция:** `WorldSimulation` (эволюция → цивилизация → AI), сезоны и
   погода, налоги/законы/технологии, дипломатия/торговля/война/армия (M2–M3).
 - **HUD:** верхняя панель (дата, сезон, погода, скорость, пауза, `+10 лет`,
@@ -112,7 +115,7 @@ godot --headless --path . --script res://tools/evolution_benchmark.gd -- --years
 godot --headless --path . --script res://tools/seed_sweep.gd -- --seeds=200 --chunks=20
 ```
 
-Текущие показатели: **2763 проверки Godot / 172 теста в 40 файлах**, 15
+Текущие показатели: **2763 проверки Godot / 172 теста в 40 файлах**, 18
 Python-тестов, `input_smoke` (`w=45.28 s=-45.28 d=45.28 a=-45.28 ru=45.28 ...
 hero_moved=1.99 villagers=12 resources=19 predators=6 wilds_chunks=25
 wilds_props=57 failures=0`), `m3_reference` (seed 2026/42, 60 лет — 2 государства,
@@ -135,6 +138,8 @@ src/character/humanoid_builder.gd общий низкополигональны�
 src/world/procedural_wilds.gd     детерминированные высоты/биомы за ядром
 src/world/infinite_terrain.gd     потоковые чанки бесконечных внешних земель
 src/ui/hero_hud.gd                HUD режима героя
+src/presentation/audio_director.gd SFX, петли ветра/воды и музыка
+assets/audio/                     процедурные WAV-звуки
 src/evolution/                    геном, виды, EvolutionEngine (M2)
 src/civilization/                 CivilizationEngine (M3) и legacy-материализатор
 src/economy/ politics/ ai/        экономика, технологии DAG, StateAI (M3)
@@ -145,7 +150,8 @@ src/ui/state_panel.gd             панель государства (свод�
 assets/textures/EVOLAND_TEXTURES/  библиотека 787 текстур (используется напрямую)
 assets/shaders/                   terrain/foliage/character/sky/water шейдеры
 src/voxel/, src/character/player_controller.gd, src/world/  legacy-слой M1 (тесты)
-tests/ tools/ docs/
+tools/                             тесты и генераторы (текстуры, звук, smoke)
+docs/
 ```
 
 ## Документация

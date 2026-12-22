@@ -6,6 +6,9 @@ extends CharacterBody3D
 
 signal attack_performed
 signal interact_requested
+signal jumped
+signal landed
+signal footstep
 
 const WALK_SPEED: float = 4.6
 const RUN_SPEED: float = 7.8
@@ -46,6 +49,7 @@ var _pivot: Node3D = null
 var _parts: Dictionary = {}
 var _anim_time: float = 0.0
 var _hit_timer: float = 0.0
+var _last_step: int = 0
 var _collision_query: PhysicsShapeQueryParameters3D = null
 
 
@@ -298,6 +302,7 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not active or terrain == null:
 		return
+	var was_on_floor: bool = is_on_floor()
 	var input := Vector2.ZERO
 	if key_down(KEY_W, KEY_W, RU_KEY_W):
 		input.y += 1.0
@@ -320,10 +325,13 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 0.0
 		if key_down(KEY_SPACE, KEY_SPACE):
 			velocity.y = JUMP_SPEED
+			jumped.emit()
 	else:
 		velocity.y -= GRAVITY * delta
 	var before: Vector3 = global_position
 	move_and_slide()
+	if is_on_floor() and not was_on_floor:
+		landed.emit()
 	# Полублок/ступень: если впереди стена, но выше неё путь свободен — поднимаемся.
 	if is_on_wall() and is_on_floor() and Vector2(velocity.x, velocity.z).length() > 0.01:
 		var raised := Transform3D(global_transform.basis,
@@ -345,6 +353,10 @@ func _update_animation(delta: float) -> void:
 	var speed_factor: float = 1.7 if is_running else 1.0
 	if is_moving:
 		walk_phase += delta * 9.0 * speed_factor
+		var step_index: int = int(walk_phase / PI)
+		if step_index != _last_step:
+			_last_step = step_index
+			footstep.emit()
 	var swing: float = 0.0
 	if is_moving:
 		swing = sin(walk_phase) * (0.72 if is_running else 0.50)

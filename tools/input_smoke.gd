@@ -162,6 +162,8 @@ func _initialize() -> void:
 		if game.hero_mode:
 			_fail("F не выключает режим героя")
 
+	if game.audio == null:
+		_fail("аудиослой не создан")
 	if game.civilization == null or game.civilization.state_order.is_empty():
 		_fail("в стартовом мире нет государств после 180 месяцев")
 	if game.terrain == null or game.terrain.tree_count <= 0:

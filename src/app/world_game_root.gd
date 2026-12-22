@@ -35,12 +35,14 @@ var hero: HeroController = null
 var hero_state: HeroState = null
 var hero_hud: HeroHud = null
 var hero_mode: bool = false
+var audio: AudioDirector = null
 var gameplay_layer: Node3D = null
 var villagers: Array[Villager] = []
 var predators: Array[Predator] = []
 var resource_nodes: Array[ResourceNode] = []
 var _hero_spawn: Vector3 = Vector3.ZERO
 var _wilds_props: Dictionary = {}
+var _step_counter: int = 0
 
 var _sky_material: ShaderMaterial = null
 var _settlement_views: Dictionary = {}
@@ -69,6 +71,9 @@ func _ready() -> void:
 	_build_fresh_world(_seed, _start_months)
 	_create_camera()
 	_create_hud()
+	audio = AudioDirector.new()
+	audio.name = "Audio"
+	add_child(audio)
 	_refresh_weather(true)
 	_update_environment()
 	_refresh_hud()
@@ -493,6 +498,9 @@ func _rebuild_gameplay() -> void:
 	hero.place_at(_hero_spawn)
 	hero.attack_performed.connect(_on_hero_attack)
 	hero.interact_requested.connect(_on_hero_interact)
+	hero.jumped.connect(_on_hero_jumped)
+	hero.landed.connect(_on_hero_landed)
+	hero.footstep.connect(_on_hero_footstep)
 	hero_state = HeroState.new()
 	hero_state.add_resource(&"wood", 2)
 	hero_hud = HeroHud.new()
@@ -662,6 +670,8 @@ func _set_hero_mode(active: bool) -> void:
 	if hud != null:
 		hud.visible = not active
 	hero_hud.visible = active
+	if audio != null:
+		audio.set_hero_mode(active)
 	if active:
 		_time_scale_index = 0
 		if hud != null:
@@ -682,6 +692,8 @@ func _use_potion() -> void:
 	if hero_state == null or hero_hud == null:
 		return
 	if hero_state.use_potion():
+		if audio != null:
+			audio.play(&"pickup", -8.0)
 		hero_hud.show_message("Зелье выпито · здоровье %d" % int(round(hero_state.health)))
 	else:
 		hero_hud.show_message("Нет зелья или здоровье полное")
@@ -709,6 +721,29 @@ func _hero_objective() -> String:
 			best = d
 			settlement_name = str(settlement["name"])
 	return "Ближайшее поселение: %s · %d м" % [settlement_name, int(round(best))]
+
+
+func _on_hero_jumped() -> void:
+	if audio != null:
+		audio.play(&"jump", -10.0)
+
+
+func _on_hero_landed() -> void:
+	if audio != null:
+		audio.play(&"land", -10.0)
+
+
+func _on_hero_footstep() -> void:
+	if audio == null or hero == null or terrain == null:
+		return
+	_step_counter += 1
+	var on_stone: bool = false
+	var cell: Vector2i = terrain.world_to_cell(hero.position.x, hero.position.z)
+	if macro_world != null and macro_world.in_bounds_cell(cell):
+		var biome: int = macro_world.biome_id[macro_world.cell_index(cell)]
+		on_stone = biome == MacroWorld.MOUNTAINS or biome == MacroWorld.DESERT
+	audio.play(&"step_stone" if on_stone else &"step_grass", -16.0,
+		1.0 + float(_step_counter % 3) * 0.05)
 
 
 func _hero_prompt() -> String:
@@ -762,6 +797,9 @@ func _on_hero_interact() -> void:
 		if amount > 0:
 			var res_id: StringName = nearest_node.resource_id()
 			hero_state.add_resource(res_id, amount)
+			if audio != null:
+				audio.play(&"hit_wood", -6.0, 1.25 if res_id == &"stone" else 1.0)
+				audio.play(&"pickup", -10.0)
 			hero_hud.show_message("Получено: %s +%d" % [
 				"дерево" if res_id == &"wood" else "камень", amount])
 		else:
@@ -772,6 +810,8 @@ func _talk_to(villager: Villager) -> void:
 	if villager == null or hero_state == null or hero_hud == null:
 		return
 	villager.talk()
+	if audio != null:
+		audio.play(&"talk", -8.0)
 	match villager.role:
 		&"elder":
 			if hero_state.quest_stage == HeroState.QUEST_NONE:
@@ -780,6 +820,8 @@ func _talk_to(villager: Villager) -> void:
 					HeroState.QUEST_TARGET, HeroState.QUEST_REWARD])
 			elif hero_state.quest_stage == HeroState.QUEST_ACTIVE:
 				if hero_state.complete_quest():
+					if audio != null:
+						audio.play(&"quest", -5.0)
 					hero_hud.show_message("Задание выполнено! +%d монет, уровень %d" % [
 						HeroState.QUEST_REWARD, hero_state.level])
 				else:
@@ -790,10 +832,16 @@ func _talk_to(villager: Villager) -> void:
 		&"merchant":
 			var earned: int = hero_state.sell_all(&"wood", 2)
 			if earned > 0:
+				if audio != null:
+					audio.play(&"coin", -6.0)
 				hero_hud.show_message("Торговец купил дерево: +%d монет" % earned)
 			elif hero_state.buy_blade():
+				if audio != null:
+					audio.play(&"coin", -6.0)
 				hero_hud.show_message("Куплен лучший клинок · урон %d" % int(hero_state.attack_damage()))
 			elif hero_state.buy_potion():
+				if audio != null:
+					audio.play(&"coin", -6.0)
 				hero_hud.show_message("Куплено зелье (%d в сумке)" % hero_state.potions)
 			else:
 				hero_hud.show_message("Торговец: «Принеси дерево или монеты»")
@@ -805,6 +853,8 @@ func _talk_to(villager: Villager) -> void:
 func _on_hero_attack() -> void:
 	if hero == null or hero_state == null:
 		return
+	if audio != null:
+		audio.play(&"swing", -9.0)
 	var forward: Vector3 = hero.forward_dir()
 	var damage: float = hero_state.attack_damage()
 	for predator in predators:
@@ -818,6 +868,8 @@ func _on_hero_attack() -> void:
 			continue
 		if predator.take_hit(damage):
 			hero_state.coins += 5
+			if audio != null:
+				audio.play(&"hit_flesh", -4.0)
 			if hero_hud != null:
 				hero_hud.show_message("Хищник повержен · +5 монет")
 
@@ -825,6 +877,8 @@ func _on_hero_attack() -> void:
 func _on_hero_damaged(amount: float) -> void:
 	if hero_state == null or hero == null:
 		return
+	if audio != null:
+		audio.play(&"growl", -10.0)
 	hero.flash_hit()
 	if hero_state.take_damage(amount):
 		_respawn_hero()
@@ -840,6 +894,8 @@ func _respawn_hero() -> void:
 	hero.place_at(_hero_spawn)
 	hero.vertical_offset = 0.0
 	hero.vertical_velocity = 0.0
+	if audio != null:
+		audio.play(&"land", -6.0)
 	if hero_hud != null:
 		hero_hud.show_message("Герой возрождён у поселения (−5 монет)")
 
@@ -1089,6 +1145,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _on_pause_toggled() -> void:
 	_paused = not _paused
+	if audio != null:
+		audio.play(&"click", -14.0)
 	if hud != null:
 		hud.set_time_state(_paused, _current_scale())
 		hud.show_status("Пауза" if _paused else "Симуляция продолжена")
@@ -1096,6 +1154,8 @@ func _on_pause_toggled() -> void:
 
 func _on_speed_cycle() -> void:
 	_time_scale_index = (_time_scale_index + 1) % TIME_SCALES.size()
+	if audio != null:
+		audio.play(&"click", -14.0)
 	if hud != null:
 		hud.set_time_state(_paused, _current_scale())
 		hud.show_status("Скорость времени: %d×" % _current_scale())
@@ -1108,6 +1168,8 @@ func _on_era_skip() -> void:
 func _set_state_panel_open(open: bool) -> void:
 	if open and civilization == null:
 		return
+	if audio != null:
+		audio.play(&"click", -14.0)
 	state_panel_open = open
 	if camera_rig != null:
 		camera_rig.input_blocked = open or hero_mode
@@ -1239,6 +1301,8 @@ func _on_panel_state_selected(p_state_id: StringName) -> void:
 func _save_game() -> void:
 	if macro_world == null or clock == null or evolution == null or civilization == null:
 		return
+	if audio != null:
+		audio.play(&"click", -14.0)
 	var camera_state: Dictionary = camera_rig.get_state() if camera_rig != null else {}
 	var hero_data: Dictionary = {}
 	if hero != null and hero_state != null:
@@ -1255,6 +1319,8 @@ func _save_game() -> void:
 
 
 func _load_game() -> void:
+	if audio != null:
+		audio.play(&"click", -14.0)
 	var loaded: Dictionary = StrategySaveManager.load_save(_save_path)
 	if loaded.is_empty():
 		if hud != null:
