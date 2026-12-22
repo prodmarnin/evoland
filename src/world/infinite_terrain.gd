@@ -144,6 +144,7 @@ func _build_chunk(key: Vector2i) -> void:
 		Vector2i(CHUNK_CELLS, CHUNK_CELLS), "Wilds_%d_%d" % [key.x, key.y])
 	var trunk_transforms: Array[Transform3D] = []
 	var canopy_transforms: Array[Transform3D] = []
+	var canopy_top_transforms: Array[Transform3D] = []
 	var rock_transforms: Array[Transform3D] = []
 	var grass_transforms: Array[Transform3D] = []
 	for dz in range(CHUNK_CELLS):
@@ -165,6 +166,9 @@ func _build_chunk(key: Vector2i) -> void:
 					var basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(Vector3(sf, sf, sf))
 					trunk_transforms.append(Transform3D(basis, Vector3(px, gy + 1.0 * sf, pz)))
 					canopy_transforms.append(Transform3D(basis, Vector3(px, gy + 2.25 * sf, pz)))
+					var top_basis := Basis(Vector3.UP, float(h2 % 360) / 57.3).scaled(
+						Vector3(sf * 0.62, sf * 0.62, sf * 0.62))
+					canopy_top_transforms.append(Transform3D(top_basis, Vector3(px, gy + 3.10 * sf, pz)))
 				var grass_chance: int = 58 if biome == MacroWorld.PLAINS else (38 if biome == MacroWorld.FOREST else 6)
 				if (roll / 3) % 100 < grass_chance:
 					var g2: int = ProceduralWilds.hash_int(world_seed, int(x0), int(z0), 37)
@@ -185,6 +189,7 @@ func _build_chunk(key: Vector2i) -> void:
 						Vector3(rx, ry + 0.3 * rs, rz)))
 	_add_multimesh(root, "Trunks", _trunk_mesh, _trunk_mat, trunk_transforms)
 	_add_multimesh(root, "Canopies", _canopy_mesh, _canopy_mat, canopy_transforms)
+	_add_multimesh(root, "CanopyTops", _canopy_mesh, _canopy_mat, canopy_top_transforms)
 	_add_multimesh(root, "Rocks", _rock_mesh, _rock_mat, rock_transforms)
 	_add_multimesh(root, "Grass", _grass_mesh, _grass_mat, grass_transforms)
 	chunks[key] = root

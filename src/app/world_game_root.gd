@@ -147,6 +147,16 @@ func _create_environment() -> void:
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 1.3
 	env.ssao_power = 1.2
+	env.ssr_enabled = true
+	env.ssr_max_steps = 32
+	env.ssr_fade_in = 0.15
+	env.ssr_fade_out = 2.0
+	env.ssr_depth_tolerance = 0.2
+	env.sdfgi_enabled = true
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_cascades = 3
+	env.sdfgi_min_cell_size = 0.25
+	env.sdfgi_bounce_feedback = 0.5
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.0012
 	env.volumetric_fog_length = 64.0

@@ -10,8 +10,8 @@ const CORE_BLEND: float = 48.0
 # Полублок: шаг высоты 0.75 (половина прежнего блока 1.5) и подклетки 4×4
 # мировых единицы, чтобы силуэт рельефа не был грубо-квадратным.
 const TERRACE_STEP: float = 0.75
-const SUB_CELLS: int = 2
-const SUB_SIZE: float = 4.0
+const SUB_CELLS: int = 4
+const SUB_SIZE: float = 2.0
 const CLIFF_TEXTURE: String = "STONE/stone_01.png"
 const TERRAIN_SHADER: String = "res://assets/shaders/terrain.gdshader"
 const FOLIAGE_SHADER: String = "res://assets/shaders/foliage.gdshader"
@@ -163,6 +163,16 @@ func biome_at_world(wx: float, wz: float) -> int:
 	return ProceduralWilds.biome_at(macro.seed, wx, wz)
 
 
+static func _voxel_ao(h1: float, h2: float, top: float) -> float:
+	# Классическое воксельное AO угла: соседние колонны выше грани затемняют угол.
+	var occluded: int = 0
+	if h1 > top + 0.01:
+		occluded += 1
+	if h2 > top + 0.01:
+		occluded += 1
+	return [0.70, 0.85, 1.0][occluded]
+
+
 func _new_bucket() -> Dictionary:
 	return {
 		"vertices": PackedVector3Array(), "normals": PackedVector3Array(),
@@ -171,7 +181,7 @@ func _new_bucket() -> Dictionary:
 
 
 func _append_quad(data: Dictionary, corners: Array[Vector3], normal: Vector3,
-		tint: Color, quad_uvs: Array[Vector2]) -> void:
+		tint: Color, quad_uvs: Array[Vector2], corner_shade: Array[float] = []) -> void:
 	var vertices: PackedVector3Array = data["vertices"]
 	var normals: PackedVector3Array = data["normals"]
 	var colors: PackedColorArray = data["colors"]
@@ -181,7 +191,8 @@ func _append_quad(data: Dictionary, corners: Array[Vector3], normal: Vector3,
 	for i in range(4):
 		vertices.append(corners[i])
 		normals.append(normal)
-		colors.append(tint)
+		var shade: float = corner_shade[i] if corner_shade.size() == 4 else 1.0
+		colors.append(Color(tint.r * shade, tint.g * shade, tint.b * shade))
 		uvs.append(quad_uvs[i])
 	indices.append(base)
 	indices.append(base + 1)
@@ -260,6 +271,14 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 			var center_x: float = x0 + SUB_SIZE * 0.5
 			var center_z: float = z0 + SUB_SIZE * 0.5
 			var top: float = sample_height(center_x, center_z)
+			var h_w: float = sample_height(center_x - SUB_SIZE, center_z)
+			var h_e: float = sample_height(center_x + SUB_SIZE, center_z)
+			var h_n: float = sample_height(center_x, center_z - SUB_SIZE)
+			var h_s: float = sample_height(center_x, center_z + SUB_SIZE)
+			var side_heights: Dictionary = {
+				Vector2i(-1, 0): h_w, Vector2i(1, 0): h_e,
+				Vector2i(0, -1): h_n, Vector2i(0, 1): h_s,
+			}
 			var biome: int = clampi(biome_at_world(center_x, center_z), 0, BIOME_TEXTURES.size() - 1)
 			if not buckets.has(biome):
 				buckets[biome] = _new_bucket()
@@ -270,12 +289,13 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 				 Vector3(x1, top, z1), Vector3(x1, top, z0)],
 				Vector3.UP, tint,
 				[Vector2(x0, z0) / UV_TEX_SCALE, Vector2(x0, z1) / UV_TEX_SCALE,
-				 Vector2(x1, z1) / UV_TEX_SCALE, Vector2(x1, z0) / UV_TEX_SCALE])
+				 Vector2(x1, z1) / UV_TEX_SCALE, Vector2(x1, z0) / UV_TEX_SCALE],
+				[_voxel_ao(h_w, h_n, top), _voxel_ao(h_w, h_s, top),
+				 _voxel_ao(h_e, h_s, top), _voxel_ao(h_e, h_n, top)])
 			for entry in neighbours:
 				var dir: Vector2i = entry[0]
 				var normal: Vector3 = entry[1]
-				var ntop: float = sample_height(center_x + float(dir.x) * SUB_SIZE,
-					center_z + float(dir.y) * SUB_SIZE)
+				var ntop: float = float(side_heights[dir])
 				if ntop >= top - 0.01:
 					continue
 				var shade: float = 0.58 + 0.12 * float(absi(cx + cz * 3) % 3) / 2.0
@@ -304,7 +324,8 @@ func build_region_meshes(parent: Node3D, origin_cell: Vector2i, size_cells: Vect
 						Vector2(x1, top), Vector2(x0, top)]
 				for ui in range(quad_uvs.size()):
 					quad_uvs[ui] = quad_uvs[ui] / UV_TEX_SCALE
-				_append_quad(cliffs, corners, normal, cliff_tint, quad_uvs)
+				_append_quad(cliffs, corners, normal, cliff_tint, quad_uvs,
+					[0.56, 0.56, 0.94, 0.94])
 	var surfaces: int = 0
 	for biome: int in buckets.keys():
 		var data: Dictionary = buckets[biome]
@@ -425,7 +446,9 @@ func _build_props() -> void:
 	var bounds := AABB(Vector3(-20.0, -60.0, -20.0), Vector3(world_size().x + 40.0, 180.0, world_size().y + 40.0))
 	var trunk_transforms: Array[Transform3D] = []
 	var oak_transforms: Array[Transform3D] = []
+	var oak_top_transforms: Array[Transform3D] = []
 	var pine_transforms: Array[Transform3D] = []
+	var pine_top_transforms: Array[Transform3D] = []
 	var rock_transforms: Array[Transform3D] = []
 	var grass_transforms: Array[Transform3D] = []
 	var flower_transforms: Array[Transform3D] = []
@@ -454,10 +477,15 @@ func _build_props() -> void:
 						var canopy_h: float = (3.0 if is_pine else 2.1) * scale_f
 						var canopy_pos := Vector3(wx, gy + trunk_h + canopy_h * (0.28 if is_pine else 0.36), wz)
 						var canopy_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(Vector3(scale_f, scale_f, scale_f))
+						var top_basis := Basis(Vector3.UP, float(h1 % 360) / 57.3).scaled(
+							Vector3(scale_f * 0.62, scale_f * 0.62, scale_f * 0.62))
+						var top_pos := canopy_pos + Vector3(0.0, canopy_h * 0.85, 0.0)
 						if is_pine:
 							pine_transforms.append(Transform3D(canopy_basis, canopy_pos))
+							pine_top_transforms.append(Transform3D(top_basis, top_pos))
 						else:
 							oak_transforms.append(Transform3D(canopy_basis, canopy_pos))
+							oak_top_transforms.append(Transform3D(top_basis, top_pos))
 						tree_count += 1
 				# Трава и цветы на лугах/в лесу.
 				if int((base_h / 7) % 100) < (70 if biome == MacroWorld.PLAINS else 45):
@@ -500,6 +528,8 @@ func _build_props() -> void:
 			var oak_mesh := BoxMesh.new()
 			oak_mesh.size = Vector3(3.4, 2.6, 3.4)
 			_make_multimesh("OakCanopies", oak_mesh, leaf_mat, oak_transforms, bounds)
+			if not oak_top_transforms.is_empty():
+				_make_multimesh("OakCanopyTops", oak_mesh, leaf_mat, oak_top_transforms, bounds)
 		if not pine_transforms.is_empty():
 			var pine_mesh := BoxMesh.new()
 			pine_mesh.size = Vector3(2.9, 3.4, 2.9)
@@ -507,6 +537,8 @@ func _build_props() -> void:
 				FOLIAGE_SHADER, "VEGETATION/pine_leaves_01.png", Color(0.18, 0.40, 0.22),
 				{"wind_strength": 0.07, "wind_speed": 1.0, "alpha_scissor": 0.45, "use_alpha": 1.0})
 			_make_multimesh("PineCanopies", pine_mesh, pine_mat, pine_transforms, bounds)
+			if not pine_top_transforms.is_empty():
+				_make_multimesh("PineCanopyTops", pine_mesh, pine_mat, pine_top_transforms, bounds)
 	if not rock_transforms.is_empty():
 		var rock_mesh := BoxMesh.new()
 		rock_mesh.size = Vector3(1.4, 1.0, 1.4)
